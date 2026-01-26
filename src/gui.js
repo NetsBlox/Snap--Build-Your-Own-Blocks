@@ -4060,6 +4060,18 @@ IDE_Morph.prototype.projectMenu = function () {
         );
     }
 
+    menu.addItem(
+        'Backup locally...',
+        () => this.backupProject(this.room?.name),
+        'Backup project locally'
+    );
+
+    menu.addItem(
+        'Restore backup...',
+        () => this.openRestoreMenu(),
+        'Restore your project'
+    );
+
     menu.addLine();
     if (this.cloud.groupId) {
         menu.addItem(

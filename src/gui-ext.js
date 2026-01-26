@@ -1070,6 +1070,33 @@ IDE_Morph.prototype.manageCollaborators = async function () {
     dialog.popUp();
 };
 
+// Restore //////////////////////////////////////////
+
+IDE_Morph.prototype.backupProject = function (name) {
+    // Export project XML, saving a file to disk
+    // newWindow requests displaying the project in a new tab.
+
+    const dataPrefix = 'data:text/xml,';
+    try {
+        const menu = this.showMessage('Backing up locally...');
+        const str = this.serializer.serialize(this.stage);
+        this.setURL('#open:' + dataPrefix + encodeURIComponent(str));
+        this.saveXMLAs(str, name);
+        menu.destroy();
+        this.showMessage('Exported!', 1);
+    } catch (err) {
+        if (Process.prototype.isCatchingErrors) {
+            this.showMessage('Export failed: ' + err);
+        } else {
+            throw err;
+        }
+    }
+};
+
+IDE_Morph.prototype.openRestoreMenu = function () {
+    
+}
+
 // Events ///////////////////////////////////////////
 
 class Events {
@@ -1747,6 +1774,190 @@ AssignmentDialogMorph.prototype.asyncLoadAssignments = async function () {
 };
 
 AssignmentDialogMorph.prototype.asyncSaveSubmission = async function (xml, id) {
+  const msg = this.ide.showMessage("Uploading open project as submission");
+  const _submission = await this.ide.cloud.saveSubmission(id, xml);
+  msg.destroy();
+  this.ide.showMessage("Submission upload successful!");
+};
+
+// BackupDialogMorph ///////////////////////////////////////////
+
+function BackupDialogMorph(ide) {
+  this.init(ide);
+}
+
+BackupDialogMorph.prototype = new DialogBoxMorph();
+BackupDialogMorph.prototype.constructor = BackupDialogMorph;
+BackupDialogMorph.uber = DialogBoxMorph.prototype;
+
+BackupDialogMorph.prototype.init = function (ide) {
+  this.ide = ide;
+  this.listTitle = null;
+  this.listField = null;
+  this.submissionDateTitle = null;
+  this.submissionDateField = null;
+
+  BackupDialogMorph.uber.init.call(this);
+
+  this.labelString = "Submit to Assignments";
+  this.createLabel();
+  this.key = "submitAssignment";
+
+  this.buildContents();
+
+  this.fixLayout();
+  this.rerender();
+  this.onNextStep = async () => {
+    await this.asyncLoadAssignments();
+  };
+};
+
+BackupDialogMorph.prototype.buildContents = function () {
+  const baseSize = new Point(300, 150);
+
+  this.addBody(new Morph());
+  this.body.color = this.color;
+  this.body.setExtent(baseSize);
+
+  this.listField = new ListMorph(["(empty)"]);
+  this.listField.action = this.updateMetadataCallback();
+  this.body.add(this.listField);
+
+  this.metadataFields = new AlignmentMorph("column", this.padding / 4);
+
+  this.nameTitle = new StringMorph("Name:");
+  this.nameTitle.isBold = true;
+  this.nameField = new InputFieldMorph("", undefined, undefined, true);
+  this.nameField.contents().text.isEditable = false;
+
+  this.metadataFields.add(this.nameTitle);
+  this.metadataFields.add(this.nameField);
+
+  this.assignedDateTitle = new StringMorph("Assigned Date:");
+  this.assignedDateTitle.isBold = true;
+  this.assignedDateField = new InputFieldMorph("", undefined, undefined, true);
+  this.assignedDateField.contents().isEditable = false;
+  this.assignedDateField.contents().text.isEditable = false;
+  this.metadataFields.add(this.assignedDateTitle);
+  this.metadataFields.add(this.assignedDateField);
+
+  this.dueDateTitle = new StringMorph("Due Date:");
+  this.dueDateTitle.isBold = true;
+  this.dueDateField = new InputFieldMorph("", undefined, undefined, true);
+  this.dueDateField.contents().text.isEditable = false;
+  this.metadataFields.add(this.dueDateTitle);
+  this.metadataFields.add(this.dueDateField);
+
+  this.body.add(this.metadataFields);
+
+  this.submitButton = this.addButton("submit", "Submit");
+  this.cancelButton = this.addButton("cancel", "Cancel");
+};
+
+BackupDialogMorph.prototype.fixLayout = function () {
+  if (this.listField) {
+    this.fixListFieldLayout(this);
+  }
+  if (this.metadataFields) {
+    this.fixMetadataFieldsLayout();
+  }
+
+  BackupDialogMorph.uber.fixLayout.call(this);
+};
+
+BackupDialogMorph.prototype.fixListFieldLayout = function () {
+  this.listField.setWidth(this.body.width() / 2);
+  this.listField.setHeight(this.body.height());
+  this.listField.contents.children[0].alpha = 0;
+  this.listField.contents.children[0].children.forEach((item) => {
+    item.pressColor = this.titleBarColor.darker(10);
+    item.color = new Color(0, 0, 0, 0);
+  });
+  this.listField.edge = InputFieldMorph.prototype.edge;
+  this.listField.fontSize = InputFieldMorph.prototype.fontSize;
+  this.listField.typeInPadding = InputFieldMorph.prototype.typeInPadding;
+  this.listField.contrast = InputFieldMorph.prototype.contrast;
+  this.listField.render = InputFieldMorph.prototype.render;
+  this.listField.drawRectBorder = InputFieldMorph.prototype.drawRectBorder;
+  this.listField.fixLayout();
+}
+
+BackupDialogMorph.prototype.fixMetadataFieldsLayout = function () {
+  const width = this.body.width() / 2 - 10;
+  if (this.nameTitle && this.assignedDateTitle && this.dueDateTitle) {
+    for (title of [this.nameTitle, this.assignedDateTitle, this.dueDateTitle]) {
+        title.setWidth(width);
+        title.fixLayout();
+    }
+  }
+
+  if (this.nameField && this.assignedDateField && this.dueDateField) {
+      for (field of [this.nameField, this.assignedDateField, this.dueDateField]) {
+        field.setWidth(width);
+        field.contrast = 100;
+        field.alpha = 0.8;
+        field.fixLayout();
+      }
+  }
+
+  if (this.metadataFields) {
+    const rowGap = 10;
+    this.metadataFields.alignment = "left";
+    if (this.listField)
+      this.metadataFields.setLeft(this.listField?.right() + rowGap);
+  }
+  this.metadataFields.fixLayout();
+};
+
+BackupDialogMorph.prototype.updateMetadataCallback = function () {
+  const dialog = this;
+  const timeOptions = {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  };
+  return (item) => {
+    if(!item.name) return // NOTE: Assumed that if it has a name, it has the date properties
+    dialog.nameField.setChoice(item.name);
+    const start = new Date(item.originTime.secs_since_epoch * 1000);
+    dialog.assignedDateField.setChoice(`${start.toLocaleString(undefined, timeOptions)}`);
+    const due = new Date(item.dueDate.secs_since_epoch * 1000);
+    dialog.dueDateField.setChoice(`${due.toLocaleString(undefined, timeOptions)}`);
+  };
+};
+
+BackupDialogMorph.prototype.submit = function () {
+  if (!this.listField.selected) {
+    this.ide.showMessage("An assignment\nmust be selected");
+    return;
+  }
+  const xml = this.ide.serializer.serialize(this.ide.stage);
+  const id = this.listField.selected.id;
+
+  this.onNextStep = () => {
+    this.asyncSaveSubmission(xml, id);
+    this.destroy();
+  };
+};
+
+BackupDialogMorph.prototype.asyncLoadAssignments = async function () {
+  const msg = this.ide.showMessage("Fetching assignments\nfrom the cloud...");
+  const assignments = await this.ide.cloud.listGroupAssignments();
+
+  this.listField.elements = assignments;
+  if(assignments.length > 0) {
+      this.listField.labelGetter = (element) => element.name;
+  }
+  this.listField.buildListContents();
+
+  msg.destroy();
+  this.fixLayout();
+  this.rerender();
+};
+
+BackupDialogMorph.prototype.asyncSaveSubmission = async function (xml, id) {
   const msg = this.ide.showMessage("Uploading open project as submission");
   const _submission = await this.ide.cloud.saveSubmission(id, xml);
   msg.destroy();
