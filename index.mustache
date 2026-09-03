@@ -81,13 +81,13 @@
       <script type="text/javascript" src="src/room.js"></script>
       <script type="text/javascript" src="src/netsblox.js"></script>
       <script type="text/javascript" src="src/wasm.js"></script>
-      <script type="text/javascript" src="src/nn.js"></script>
+      <script type="text/javascript" src="src/nn/nn.js"></script>
 
       <!-- Snap overrides -->
       <script type="text/javascript" src="src/store-ext.js"></script>
       <script type="text/javascript" src="src/actions-ext.js"></script>
     {{/IS_DEV_MODE}}
-    <!-- otherwise (^ is not in mustache) use the minified file-->
+    <!-- otherwise use the minified file -->
     {{^IS_DEV_MODE}}
       <script type="text/javascript" src="dist/app.min.js?v=2.9.6"></script>
     {{/IS_DEV_MODE}}

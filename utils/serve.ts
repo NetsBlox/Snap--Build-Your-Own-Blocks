@@ -25,7 +25,6 @@ const DEFAULTS = {
     NB_CLOUD_URL: "https://cloud.netsblox.org",
     NB_ALLOWED_CLOUDS: ["https://cloud.netsblox.org"],
     NB_BROWSER_URL: "https://editor.netsblox.org",
-    NB_MODE: "development",
     NB_PORT: "8000",
     NB_EXAMPLES_DIR: path.join(ROOT_DIR, "Examples"),
     NB_MAX_BUG_REPORTS: 500,

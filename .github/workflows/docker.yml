@@ -1,5 +1,10 @@
 name: Push Docker Hub
 
+# Builds the multi-arch image once and pushes it under several tags.
+# Tags are generated from the trigger by docker/metadata-action:
+#   Release of git tag v1.2.3 -> 1.2.3, 1.2, 1, latest
+#   Push to master            -> master, nightly
+
 on:
   push:
     branches:
@@ -11,45 +16,44 @@ on:
 jobs:
   publish:
     runs-on: ubuntu-latest
-
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: 'recursive'
-        
-      - name: Get Release Tags
-        id: get_release_tags
-        run: |
-          echo "RELEASE_TAG=$(echo ${GITHUB_REF} | sed -E 's/.*v?([0-9]+)\.([0-9]+)\.([0-9]+)?/\1.\2.\3,\1.\2,\1/')" >> $GITHUB_ENV
-          echo "TAG=latest" >> $GITHUB_ENV
-        if: github.event_name == 'release'
 
-      - name: Get Push Tags
-        id: get_push_tags
-        run: |
-          echo "RELEASE_TAG=$(echo ${GITHUB_REF:11})" >> $GITHUB_ENV
-          echo "TAG=nightly" >> $GITHUB_ENV
-        if: github.event_name == 'push'
-      
-      -
-        name: Login to Docker Hub
+      # `images:` is the bare repo; the action prefixes "netsblox/browser:"
+      # onto every tag, so the rules below are version-only.
+      - name: Docker meta
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: netsblox/browser
+          tags: |
+            type=semver,pattern={{version}}              # 1.2.3
+            type=semver,pattern={{major}}.{{minor}}      # 1.2
+            type=semver,pattern={{major}}                # 1
+            type=ref,event=branch                        # master
+            type=raw,value=nightly,enable=${{ github.event_name == 'push' }}
+          # `latest` is added automatically on tag/semver events (latest=auto).
+
+      - name: Login to Docker Hub
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKER_HUB_USERNAME }}
           password: ${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}
-      -
-        name: Set up QEMU
+
+      - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
-      -
-        name: Set up Docker Buildx
+
+      - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
-      -
-        name: Build and push
+
+      - name: Build and push
         uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: |
-            netsblox/browser:${{ env.TAG }}
-            netsblox/browser:${{ env.RELEASE_TAG }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # These tags and labels are pulled from the Docker meta step above.

@@ -147,11 +147,12 @@ SnapActions.isReadOnly = function() {
     return !isEditable;
 };
 
-SnapActions.onRemoveNNNode = function() {
-    console.log(this)
+SnapActions.onRemoveNNNode = function(node) {
     console.log("removing node")
+    // remove connections
+    // then delete self
 }
 
-SnapActions._removeNNNode = function() {
+SnapActions._removeNNNode = function(node) {
     console.log("pre removing node")
 }
