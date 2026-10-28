@@ -8,7 +8,8 @@
 const NN_HIGHLIGHT_COLOR = new Color(153, 255, 213);
 class NNEdge {
     constructor(input, output) {
-        this.color = new Color(200, 0, 0, 1);
+        this.color = new Color(74, 108, 212);
+        // this.color = new Color(200, 0, 0, 1);
         this.input = input;
         this.output = output;
         this.isDraggable = true;
@@ -193,29 +194,6 @@ class NNOutputNodeMorph extends NNNodeMorph {
     }
 }
 
-class NNNameMorph extends PushButtonMorph {
-    constructor(callback) {
-        super(null, callback, "Neural Network 1 ▼");
-        this.labelShadowColor = CLEAR;
-        this.labelColor = IDE_Morph.prototype.buttonLabelColor;
-        this.contrast = 20;
-        this.color = IDE_Morph.prototype.tabColors[0];
-        this.fixLayout();
-        this.rerender();
-    }
-
-    render(ctx) {
-        this.drawOutline(ctx);
-        this.drawBackground(ctx, this.color);
-        this.drawEdges(
-            ctx,
-            this.color,
-            this.color.darker(this.contrast),
-            this.color.lighter(this.contrast),
-        );
-    }
-}
-
 class NNSelectBox {
     constructor(anchor) {
         this.anchor = anchor;
@@ -225,6 +203,7 @@ class NNSelectBox {
     select(nodes) {
         nodes.forEach((node) => {
             if (node.input) node.input.highlighted = true;
+            if (node.output) node.output.highlighted = true;
         });
     }
 }
@@ -361,18 +340,9 @@ class NNGraphMorph extends ScrollFrameMorph {
         contents.scrollFrame = this;
         this.acceptsDrops = false;
 
-        const callback = () => {
-            console.log(this);
-        };
-
-        this.title = new NNNameMorph(callback);
-        this.add(this.title);
     }
 
-    fixLayout() {
-        this.title.setCenter(this.center());
-        this.title.setTop(this.top() + 40);
-    }
+    fixLayout() { }
 
     mouseDownLeft(pos) {
         if (world.currentKey === 16) {

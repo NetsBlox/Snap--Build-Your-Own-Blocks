@@ -6,8 +6,13 @@ SnapActions.addActions(
     'deleteMessageType',
 
     //Neural Network actions
-    'removeNNNode'
-        
+    'addNNNode',
+    'removeNNNode',
+    'setNNNodePosition',
+    'makeCustomNNNode',
+    'deleteCustomNNNode',
+    'addNNEdges',
+    'deleteNNEdges',
 );
 
 ActionManager.URL = 'ws://' + SERVER_ADDRESS + '/collaboration';
@@ -148,11 +153,52 @@ SnapActions.isReadOnly = function() {
 };
 
 SnapActions.onRemoveNNNode = function(node) {
-    console.log("removing node")
+    console.log("removing nodes")
     // remove connections
     // then delete self
 }
 
 SnapActions._removeNNNode = function(node) {
-    console.log("pre removing node")
+    console.log("pre removing nodes")
 }
+
+SnapActions.onAddNNNode = function(node) {
+    console.log("adding nodes")
+}
+
+SnapActions._addNNNode = function(node) {
+    console.log("pre adding node")
+}
+
+SnapActions.onSetNNNodePosition = function(node) {
+    console.log("setting node position")
+}
+
+SnapActions._setNNNodePosition = function(node) {
+    console.log("pre setting node position")
+}
+
+SnapActions.onMakeCustomNNNode = function(node) {
+    console.log("making custom nn node")
+}
+
+SnapActions._makeCustomNNNode = function(node) {
+    console.log("pre making custom node")
+}
+
+SnapActions.onDeleteCustomNNNode = function(node) {
+    console.log("deleting custom node")
+}
+
+SnapActions._deleteCustomNNNode = function(node) {
+    console.log("pre deleting custom node")
+}
+
+SnapActions.onAddNNEdges= function(node) {
+    console.log("adding edges")
+}
+
+SnapActions._deleteNNEdges = function(node) {
+    console.log("pre adding edges")
+}
+

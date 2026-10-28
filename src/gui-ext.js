@@ -9,7 +9,7 @@
 // And other misc things
 ////////////////////////////////////////////////////
 
-MorphicPreferences.showNNTab = false;
+MorphicPreferences.showNNTab = true;
 IDE_Morph.prototype.UrlActionRegistry = {};
 IDE_Morph.prototype.parseUrlAnchors = function (querystring, hash) {
     // Parse the hash options
