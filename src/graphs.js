@@ -14,192 +14,145 @@
         * find way to incorporate weight functions
 
 */
-function __parseDirectedFlow (graphContents) {
-    var edges = new List(),
-        seenGraphs = new List(),
-        i, j, k,
-        src, dst,
-        srcGraphEdges, dstGraphEdges;
 
-    for (i = 1; i < graphContents.length(); ++i) {
-        src = new List([graphContents.at(i)]) 
-        dst = new List([graphContents.at(i+1)]);
+function __parseDirectedFlow(graphContents) {
+    const edges = [];
+    const seenGraphs = [];
 
-        if (src.at(1) instanceof Graph) {
-            if (!seenGraphs.contains(src.at(1).id)) {
-                srcGraphEdges = src.at(1).getEdges();
-                for (j = 1; j <= srcGraphEdges.length(); ++j)
-                    edges.add(srcGraphEdges.at(j));
-                seenGraphs.add(src.at(1).id);
-            }
-            src = src.at(1).getLeaves();
-        }
-
-        if (dst.at(1) instanceof Graph) {
-            if (!seenGraphs.contains(dst.at(1).id)) {
-                dstGraphEdges = dst.at(1).getEdges();
-                for (j = 1; j <= dstGraphEdges.length(); ++j)
-                    edges.add(dstGraphEdges.at(j));
-                seenGraphs.add(dst.at(1).id);
-            }
-            dst = dst.at(1).getRoots();
-        }
-
-        for (j = 1; j <= src.length(); ++j)
-            for (k = 1; k <= dst.length(); ++k)
-                edges.add(new List([src.at(j), dst.at(k)]))
+    const _process = subGraph => {
+        const subGraphEdges = subGraph.getEdges().asArray();
+        subGraphEdges.forEach(edge => edges.push(edge));
+        seenGraphs.push(subGraph.id);
     }
 
-    return edges;
-}
+    for (let i = 0; i < graphContents.length - 1; ++i) {
+        let src = [graphContents[i]];
+        let dst = [graphContents[i+1]];
 
-function __parseDirectedFork (graphContents) {
-    var edges = new List(),
-        i, j,
-        temp;
-    for (i = 1; i <= graphContents.length(); ++i) {
-        if (graphContents.at(i) instanceof Graph) {
-            temp = graphContents.at(i).getEdges();
-            for (j = 1; j <= temp.length(); ++j)
-                edges.add(temp.at(j));
+        if (src[0] instanceof Graph) {
+            if (!seenGraphs.includes(src[0].id))
+                _process(src[0])
+            src = src[0].getLeaves().asArray();
         }
+
+        if (dst[0] instanceof Graph) {
+            if (!seenGraphs.includes(dst[0].id))
+                _process(dst[0])
+            dst = dst[0].getRoots().asArray();
+        }
+
+        src.forEach(_src => {
+            dst.forEach(_dst => {
+                const pair = new List([_src, _dst]);
+                edges.push(pair);
+            });
+        });
     }
-    return edges;
+
+    return new List(edges);
 }
 
-var Graph;
-
-function Graph(list, type) {
-    this.contents = list;
-    this.type = type;
-    this.id =  Math.floor(Math.random() * 1000000000);
+function __parseDirectedFork(graphContents) {
+    let edges = [];
+    graphContents.forEach(item => {
+        if (item instanceof Graph) {
+            console.log(item.getEdges().asArray());
+            edges = [...edges, ...item.getEdges().asArray()];
+            console.log(edges);
+        }
+    });
+    return new List(edges);
 }
 
-Graph.prototype.toString = function () {
-    var returnString = '';    
+class Graph {
+    constructor(list, type) {
+        this.contents = list.asArray();
+        this.type = type;
+        this.size = this.contents.length;
+        // TODO - right now, it is technically possible to have duplicate IDs.
+        this.id = Math.floor(Math.random() * 1000000000);
+    }
+
     // TODO
-    return returnString;
-}
+    toString() { return '' }
 
-Graph.prototype.getEdges = function () {
-    var edges;
-    // TODO
-    switch (this.type) {
+    getEdges() {
+        switch (this.type) {
         case 'directed flow':
-            edges = __parseDirectedFlow(this.contents);
-            break;
+            return __parseDirectedFlow(this.contents);
         case 'directed fork':
-            edges = __parseDirectedFork(this.contents);
-            break;
-        case 'undirected flow':
-            // TODO
-        case 'undirected fork':
-            // TODO
+            return __parseDirectedFork(this.contents);
         default:
             throw new Error('unsuported graph type');
-    }
-    return edges;
-}
-
-Graph.prototype.getVertices = function () {
-    var vertices = new List(),
-        graphSize = this.contents.length(),
-        temp,
-        i, j;
-
-    var _insertIf = function (item) {
-        if (vertices.indexOf(item) === 0)
-            vertices.add(item)
-    };
-        
-    for (i = 1; i <= graphSize; ++i) {
-        if (this.contents.at(i) instanceof Graph) {
-            temp = this.contents.at(i).getVertices();
-            for (j = 1; j <= temp.length(); ++j)
-                _insertIf(temp.at(j));
         }
-        else
-            _insertIf(this.contents.at(i))
-    }
-    
-    return vertices;
-}
-
-Graph.prototype.getRoots = function () {
-    var roots = new List(),
-        graphSize = this.contents.length(),
-        temp, i, j;
-
-    if (this.type === 'directed flow') {
-        temp = this.contents.at(1);
-        if (temp instanceof Graph)
-            return temp.getRoots();
-        roots.add(temp);
-        return roots;
     }
 
-    if (this.type === 'directed fork') {
-        for (i = 1; i <= graphSize; ++i) {
-            temp = this.contents.at(i);
-            if (!(temp instanceof Graph))
-                roots.add(temp);
-            else {
-                temp = temp.getRoots();
-                for (j = 1; j <= temp.length(); ++j)
-                    roots.add(temp.at(j))
-            }
+    // TODO - clean this up
+    getVertices() {
+        const _process = x => { 
+            if (!v.includes(x)) 
+                v.push(x); 
         }
-        return roots;
+        const v = [];
+        this.contents.forEach(item => {
+            if (item instanceof Graph)
+                item.getVertices().contents.forEach(_process);
+            else
+                _process(item);
+        });
+        return new List(v);
     }
 
-    throw new Error('unsupported graph type');
-}
-
-Graph.prototype.getLeaves = function () {
-    var leaves = new List(),
-        graphSize = this.contents.length(),
-        temp, i, j;
-
-    if (this.type === 'directed flow') {
-        temp = this.contents.at(graphSize);
-        if (temp instanceof Graph)
-            return temp.getLeaves();
-        leaves.add(temp);
-        return leaves; 
-    }
-  
-    if (this.type === 'directed fork') {
-        for (i = 1; i <= graphSize; ++i) {
-            temp = this.contents.at(i);
-            if (!(temp instanceof Graph))
-                leaves.add(temp);
-            else {
-                temp = temp.getLeaves();
-                for (j = 1; j <= temp.length(); ++j)
-                    leaves.add(temp.at(j))
-            }
+    getRoots() {
+        if (this.type === 'directed flow') {
+            const root = this.contents[0];
+            return root instanceof Graph ? root.getRoots() : new List([root]);
         }
-        return leaves;
+        if (this.type === 'directed fork') {
+            let roots = [];
+            this.contents.forEach(item => {
+                if (item instanceof Graph)
+                    roots = [...roots, ...item.getRoots().asArray()];
+                else
+                    roots.push(item);
+            });
+            return new List(roots);
+        }    
+        throw new Error('unsupported graph type');
     }
 
-    throw new Error('unsupported graph type');
-}
-
-Graph.prototype.valueOf = function () {
-    return NaN;
-}
-
-Graph.prototype.changeStamp = function () {
-    // answer the most recent modification time of my contents,
-    // including those of my sub-graphs
-    var stamp = this.contents.lastChanged || 0,
-        i, item;
-    for (i = 1; i <= this.contents.length(); ++i) {
-        item = this.contents.at(i);
-        if (item instanceof Graph)
-            stamp = Math.max(stamp, item.changeStamp());
+    getLeaves() {
+        if (this.type === 'directed flow') {
+            const leaf = this.contents[this.size - 1];
+            return leaf instanceof Graph ? leaf.getLeaves() : new List([leaf]);
+        }
+        if (this.type === 'directed fork') {
+            let leaves = []
+            this.contents.forEach(item => {
+                if (item instanceof Graph)
+                    leaves = [...leaves, ...item.getLeaves().asArray()];
+                else
+                    leaves.push(item);
+            });
+            return new List(leaves);
+        }
+        throw new Error('unsupported graph type');
     }
-    return stamp;
+
+    valueOf() { return NaN; }
+
+    changeStamp() {
+        // answer the most recent modification time of my contents,
+        // including those of my sub-graphs
+        var stamp = 0,
+            i, item;
+        for (i = 0; i < this.contents.length; ++i) {
+            item = this.contents[i];
+            if (item instanceof Graph)
+                stamp = Math.max(stamp, item.changeStamp());
+        }
+        return stamp;
+    }
 }
 
 // GraphIterator ////////////////////////////////////////////////////////
@@ -229,7 +182,7 @@ function dfs(verticies, edges) {
             ordering.push(curr);
 
             findNeighbors(curr, edges).forEach(neighbor => {
-                if (!visited.includes(neighbor)
+                if (!visited.includes(neighbor))
                     container.push(neighbor)
             });
         }
@@ -253,7 +206,7 @@ function bfs(verticies, edges) {
             ordering.push(curr);
 
             findNeighbors(curr, edges).forEach(neighbor => {
-                if (!visited.includes(neighbor) {
+                if (!visited.includes(neighbor)) {
                     visited.push(neighbor);
                     container.push(neighbor)
                 }
