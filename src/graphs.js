@@ -64,8 +64,21 @@ function __parseDirectedFork(graphContents) {
     return new List(edges);
 }
 
+function __verticesFromGraphSource(list) {
+    const vertices = [];
+    list.contents.forEach(item => {
+        const container = item instanceof Graph ? item.vertices : [item];
+        container.forEach(vertex => {
+            if (!vertices.includes(vertex))
+                vertices.push(vertex);
+        });
+    });
+    return vertices;
+}
+
 class Graph {
     constructor(list, type) {
+        this.vertices = __verticesFromGraphSource(list);
         this.contents = list.asArray();
         this.type = type;
         this.size = this.contents.length;
@@ -76,6 +89,7 @@ class Graph {
     // TODO
     toString() { return '' }
 
+    // TODO
     getEdges() {
         switch (this.type) {
         case 'directed flow':
@@ -87,21 +101,7 @@ class Graph {
         }
     }
 
-    // TODO - clean this up
-    getVertices() {
-        const _process = x => { 
-            if (!v.includes(x)) 
-                v.push(x); 
-        }
-        const v = [];
-        this.contents.forEach(item => {
-            if (item instanceof Graph)
-                item.getVertices().contents.forEach(_process);
-            else
-                _process(item);
-        });
-        return new List(v);
-    }
+    getVertices() { return new List(this.vertices); }
 
     getRoots() {
         if (this.type === 'directed flow') {
