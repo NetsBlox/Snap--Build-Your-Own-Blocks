@@ -1468,6 +1468,12 @@ SpriteMorph.prototype.initBlocks = function () {
             spec: 'vertices of graph %s',
             default: [null]  
         },
+        iterGraph: {
+            type: 'command',
+            category: 'graphs',
+            spec: 'for each %upvar in %s using %go %cla',
+            defaults:[localize('node'), null, 'BFS']
+        },
 
         // HOFs
         reportMap: {
@@ -2923,6 +2929,7 @@ SpriteMorph.prototype.blockTemplates = function (category) {
         blocks.push(block('createFork'));
         blocks.push(block('getEdges'));
         blocks.push(block('getVertices'));
+        blocks.push(block('iterGraph'));
 
     // for debugging: ///////////////
 
@@ -9360,6 +9367,7 @@ StageMorph.prototype.blockTemplates = function (category) {
         blocks.push(block('createFork'));
         blocks.push(block('getEdges'));
         blocks.push(block('getVertices'));
+        blocks.push(block('iterGraph'));
 
     // for debugging: ///////////////
 

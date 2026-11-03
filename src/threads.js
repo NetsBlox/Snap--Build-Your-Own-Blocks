@@ -1982,23 +1982,32 @@ Process.prototype.doShowTable = function (list) {
 
 Process.prototype.createFlow = function (items) {
     return new Graph(items, 'directed flow');
-}
+};
 
 Process.prototype.createFork = function (items) {
     return new Graph(items, 'directed fork');
-}
+};
 
 Process.prototype.getEdges = function (graph) {
     if (!(graph instanceof Graph))
         throw new Error('invalid type');
     return graph.getEdges();
-}
+};
 
 Process.prototype.getVertices = function (graph) {
     if (!(graph instanceof Graph))
         throw new Error('invalid type');
     return graph.getVertices();
-}
+};
+
+Process.prototype.iterGraph = function (upvar, graph, option, script) {
+    if (!(graph instanceof Graph))
+        throw new Error('invalid type');
+    // TODO - update to just work on graph type
+    const iterator = new GraphIterator(graph, options);
+    const list = iterator.content;
+    this.doForEach(upvar, list, script);
+};
 
 
 // Process non-HOF list primitives

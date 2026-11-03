@@ -202,6 +202,92 @@ Graph.prototype.changeStamp = function () {
     return stamp;
 }
 
+// GraphIterator ////////////////////////////////////////////////////////
+
+// TODO - this should be a function build into the graph
+function findNeighbors(node, edges) {
+    const neighbors = [];
+    for (let i = 1; i <= edges.length(); ++i) {
+        const e = edges.at(i);
+        if (node === e.at(0)) neighbors.push(e.at(1));
+    }
+    return neighbors;
+}
+
+function dfs(verticies, edges) {
+    const container = [];
+    const visited = [];
+    const ordering = [];
+    
+    container.push(verticies.at(1));
+    
+    while (container.length > 0) {
+        const curr = container.pop();
+
+        if (!visited.includes(curr)) {
+            visited.push(curr);
+            ordering.push(curr);
+
+            findNeighbors(curr, edges).forEach(neighbor => {
+                if (!visited.includes(neighbor)
+                    container.push(neighbor)
+            });
+        }
+    }
+
+    return ordering;
+}
+
+function bfs(verticies, edges) {
+    const container = [];
+    const visited = [];
+    const ordering = [];
+    
+    container.push(verticies.at(1));
+    
+    while (container.length > 0) {
+        const curr = container.shift();
+
+        if (!visited.includes(curr)) {
+            visited.push(curr);
+            ordering.push(curr);
+
+            findNeighbors(curr, edges).forEach(neighbor => {
+                if (!visited.includes(neighbor) {
+                    visited.push(neighbor);
+                    container.push(neighbor)
+                }
+            });
+        }
+    }
+
+    return ordering;
+}
+
+class GraphIterator {
+    constructor(graph, option) {
+        this.verticies = graph.getVerticies();
+        this.edges = graph.getEdges();
+        this.index = 0;
+        switch (option) {
+        case 'BFS':
+            this.contents = bfs(verticies, edges);
+            break;
+        case 'DFS':
+            this.contents = dfs(verticies, edges);
+            break;
+        default:
+            this.contents = [];
+        }
+    }
+
+    next() {
+        if (this.index < this.contents.length) {
+            return this.contents[this.index--];
+        }
+    }
+}
+
 // GraphWatcherMorph ////////////////////////////////////////////////////
 
 /*

@@ -1188,6 +1188,15 @@ SyntaxElementMorph.prototype.labelParts = {
         min: 2,
         infix: 'max',
         collapse: 'maximum'
+    },
+    // graph options
+    '%go': {
+        type: 'input',
+        tags: 'read-only static',
+        menu: {
+            'BFS': ['BFS'],
+            'DFS': ['DFS'],
+        }
     }
 };
 
