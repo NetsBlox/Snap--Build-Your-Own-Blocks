@@ -49,7 +49,7 @@ function __parseDirectedFlow(graphContents) {
         });
     }
 
-    return new List(edges);
+    return edges;
 }
 
 function __parseDirectedFork(graphContents) {
@@ -61,7 +61,20 @@ function __parseDirectedFork(graphContents) {
             console.log(edges);
         }
     });
-    return new List(edges);
+    return edges;
+}
+
+
+function __edgesFromGraphSource(list, type) {
+    const contents = list.asArray();
+    switch (type) {
+    case 'directed flow':
+        return __parseDirectedFlow(contents);
+    case 'directed fork':
+        return __parseDirectedFork(contents);
+    default:
+        throw new Error('unsuported graph type');
+    }
 }
 
 function __verticesFromGraphSource(list) {
@@ -79,6 +92,7 @@ function __verticesFromGraphSource(list) {
 class Graph {
     constructor(list, type) {
         this.vertices = __verticesFromGraphSource(list);
+        this.edges = __edgesFromGraphSource(list, type);
         this.contents = list.asArray();
         this.type = type;
         this.size = this.contents.length;
@@ -89,19 +103,18 @@ class Graph {
     // TODO
     toString() { return '' }
 
-    // TODO
-    getEdges() {
-        switch (this.type) {
-        case 'directed flow':
-            return __parseDirectedFlow(this.contents);
-        case 'directed fork':
-            return __parseDirectedFork(this.contents);
-        default:
-            throw new Error('unsuported graph type');
-        }
-    }
+    getEdges() { return new List(this.edges); }
 
     getVertices() { return new List(this.vertices); }
+
+    getNeighbors(node) {
+        const neighbors = [];
+        this.edges.forEach(edge => {
+            if (note === edge.at(1))
+                neighbors.push(edge.at(2));
+        });
+        return neighbors;
+    }
 
     getRoots() {
         if (this.type === 'directed flow') {
@@ -139,6 +152,40 @@ class Graph {
         throw new Error('unsupported graph type');
     }
 
+    order(type) {    
+        const extract = (() => 
+            switch(type) {
+            case 'bfs':
+                return 'shift';
+            case 'dfs':
+                return 'pop';
+            default:
+                throw new Error('invalid ordering type);
+            }
+        })();
+
+        const container = [this.vertices[0]];
+        const visited = [];
+        const ordering = [];
+
+        while (container.length > 0) {
+            const curr = container[extract]();
+            if (visited.includes(curr))
+                continue;
+            visited.push(curr);
+            ordering.push(curr);
+            this.getNeighbors(curr).forEach(neighbor => {
+                if (!visited.includes(neighbor)) {
+                    container.push(neighbor);
+                    if (type === 'bfs')
+                        visited.push(neighbor);
+                }    
+            });
+        }
+
+        return ordering;
+    }
+
     valueOf() { return NaN; }
 
     changeStamp() {
@@ -152,92 +199,6 @@ class Graph {
                 stamp = Math.max(stamp, item.changeStamp());
         }
         return stamp;
-    }
-}
-
-// GraphIterator ////////////////////////////////////////////////////////
-
-// TODO - this should be a function build into the graph
-function findNeighbors(node, edges) {
-    const neighbors = [];
-    for (let i = 1; i <= edges.length(); ++i) {
-        const e = edges.at(i);
-        if (node === e.at(0)) neighbors.push(e.at(1));
-    }
-    return neighbors;
-}
-
-function dfs(verticies, edges) {
-    const container = [];
-    const visited = [];
-    const ordering = [];
-    
-    container.push(verticies.at(1));
-    
-    while (container.length > 0) {
-        const curr = container.pop();
-
-        if (!visited.includes(curr)) {
-            visited.push(curr);
-            ordering.push(curr);
-
-            findNeighbors(curr, edges).forEach(neighbor => {
-                if (!visited.includes(neighbor))
-                    container.push(neighbor)
-            });
-        }
-    }
-
-    return ordering;
-}
-
-function bfs(verticies, edges) {
-    const container = [];
-    const visited = [];
-    const ordering = [];
-    
-    container.push(verticies.at(1));
-    
-    while (container.length > 0) {
-        const curr = container.shift();
-
-        if (!visited.includes(curr)) {
-            visited.push(curr);
-            ordering.push(curr);
-
-            findNeighbors(curr, edges).forEach(neighbor => {
-                if (!visited.includes(neighbor)) {
-                    visited.push(neighbor);
-                    container.push(neighbor)
-                }
-            });
-        }
-    }
-
-    return ordering;
-}
-
-class GraphIterator {
-    constructor(graph, option) {
-        this.verticies = graph.getVerticies();
-        this.edges = graph.getEdges();
-        this.index = 0;
-        switch (option) {
-        case 'BFS':
-            this.contents = bfs(verticies, edges);
-            break;
-        case 'DFS':
-            this.contents = dfs(verticies, edges);
-            break;
-        default:
-            this.contents = [];
-        }
-    }
-
-    next() {
-        if (this.index < this.contents.length) {
-            return this.contents[this.index--];
-        }
     }
 }
 
