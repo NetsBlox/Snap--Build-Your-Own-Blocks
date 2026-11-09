@@ -110,7 +110,7 @@ class Graph {
     getNeighbors(node) {
         const neighbors = [];
         this.edges.forEach(edge => {
-            if (note === edge.at(1))
+            if (node === edge.at(1))
                 neighbors.push(edge.at(2));
         });
         return neighbors;
@@ -153,14 +153,14 @@ class Graph {
     }
 
     order(type) {    
-        const extract = (() => 
+        const extract = (() => { 
             switch(type) {
-            case 'bfs':
+            case 'BFS':
                 return 'shift';
-            case 'dfs':
+            case 'DFS':
                 return 'pop';
             default:
-                throw new Error('invalid ordering type);
+                throw new Error('invalid ordering type');
             }
         })();
 

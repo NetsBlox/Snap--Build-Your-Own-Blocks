@@ -2003,10 +2003,9 @@ Process.prototype.getVertices = function (graph) {
 Process.prototype.iterGraph = function (upvar, graph, option, script) {
     if (!(graph instanceof Graph))
         throw new Error('invalid type');
-    // TODO - update to just work on graph type
-//    const iterator = new GraphIterator(graph, options);
-//    const list = iterator.content;
-//    this.doForEach(upvar, list, script);
+    const ordering = graph.order(option[0]);
+    const list = new List(ordering);
+    this.doForEach(upvar, list, script);
 };
 
 
