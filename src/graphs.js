@@ -6,14 +6,43 @@
 
     written by Gabriel Barnard
     gabriel.h.barnard@vanderbilt.edu
-
-    TODO:
-        * finish edge calculations
-        * use a Snap! list for the adjacency matrix
-        * find way to toggle between undirected graphs and directed graphs
-        * find way to incorporate weight functions
-
 */
+
+/**
+ * This helper function initializes an adjacency list
+ * to be populated by the "flow" and "fork" blocks.
+ *
+ * @param {Array} graphContents
+ * @return {Map}
+ */
+function __initAdjacencyMap(graphContents) {
+    const adjacencyMap = new Map();
+    for (let node of graphContents) {
+        if (!(node instanceof Graph) && !adjacencyMap.has(node)) {
+            adjacencyMap.set(node, []);
+            continue;
+        }
+        for (let vertex of node.verticies) {
+            const prevContents = adjacencyMap.has(vertex) ?
+                adjacencyMap.get(vertex) : [];
+            const neighbors = node.getNeighbors(vertex);
+            adjacencyMap.set(vertex, [...prevContents, ...neighbors]);
+        }
+    }
+    return adjacencyMap;
+}
+
+/**
+ * This helper function creates an adjacency list for a "flow" block.
+ *
+ * @param {Array} graphContents
+ * @return {Map}
+ */
+function __parseDirectedFlow_dev(graphContents) {
+    const adjacencyMap = __initAdjacencyMap(graphContents);
+    
+    return adjacencyMap;
+}
 
 function __parseDirectedFlow(graphContents) {
     const edges = [];
@@ -110,7 +139,7 @@ function __leavesFromGraphSource(list, type) {
     }
     if (type === 'directed fork') {
         let leaves = []
-        this.contents.forEach(item => {
+        list.contents.forEach(item => {
             if (item instanceof Graph)
                 leaves = [...leaves, ...item.leaves];
             else
