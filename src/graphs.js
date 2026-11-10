@@ -20,8 +20,7 @@ function __parseDirectedFlow(graphContents) {
     const seenGraphs = [];
 
     const _process = subGraph => {
-        const subGraphEdges = subGraph.getEdges().asArray();
-        subGraphEdges.forEach(edge => edges.push(edge));
+        subGraph.edges.forEach(edge => edges.push(edge));
         seenGraphs.push(subGraph.id);
     }
 
@@ -32,13 +31,13 @@ function __parseDirectedFlow(graphContents) {
         if (src[0] instanceof Graph) {
             if (!seenGraphs.includes(src[0].id))
                 _process(src[0])
-            src = src[0].getLeaves().asArray();
+            src = src[0].leaves;
         }
 
         if (dst[0] instanceof Graph) {
             if (!seenGraphs.includes(dst[0].id))
                 _process(dst[0])
-            dst = dst[0].getRoots().asArray();
+            dst = dst[0].roots;
         }
 
         src.forEach(_src => {
@@ -55,11 +54,8 @@ function __parseDirectedFlow(graphContents) {
 function __parseDirectedFork(graphContents) {
     let edges = [];
     graphContents.forEach(item => {
-        if (item instanceof Graph) {
-            console.log(item.getEdges().asArray());
-            edges = [...edges, ...item.getEdges().asArray()];
-            console.log(edges);
-        }
+        if (item instanceof Graph)
+            edges = [...edges, ...item.edges];
     });
     return edges;
 }
@@ -89,10 +85,48 @@ function __verticesFromGraphSource(list) {
     return vertices;
 }
 
+function __rootsFromGraphSource(list, type) {
+    if (type === 'directed flow') {
+        const root = list.contents[0];
+        return root instanceof Graph ? root.roots : [root];
+    }
+    if (type === 'directed fork') {
+        let roots = [];
+        list.contents.forEach(item => {
+            if (item instanceof Graph)
+                roots = [...roots, ...item.roots];
+            else
+                roots.push(item);
+        });
+        return roots;
+    }    
+    throw new Error('unsupported graph type');
+}
+
+function __leavesFromGraphSource(list, type) {
+    if (type === 'directed flow') {
+        const leaf = list.at(list.length());
+        return leaf instanceof Graph ? leaf.leaves : [leaf];
+    }
+    if (type === 'directed fork') {
+        let leaves = []
+        this.contents.forEach(item => {
+            if (item instanceof Graph)
+                leaves = [...leaves, ...item.leaves];
+            else
+                leaves.push(item);
+        });
+        return leaves;
+    }
+    throw new Error('unsupported graph type');
+}
+
 class Graph {
     constructor(list, type) {
         this.vertices = __verticesFromGraphSource(list);
+        this.roots = __rootsFromGraphSource(list, type);
         this.edges = __edgesFromGraphSource(list, type);
+        this.leaves = __leavesFromGraphSource(list, type);
         this.contents = list.asArray();
         this.type = type;
         this.size = this.contents.length;
@@ -114,42 +148,6 @@ class Graph {
                 neighbors.push(edge.at(2));
         });
         return neighbors;
-    }
-
-    getRoots() {
-        if (this.type === 'directed flow') {
-            const root = this.contents[0];
-            return root instanceof Graph ? root.getRoots() : new List([root]);
-        }
-        if (this.type === 'directed fork') {
-            let roots = [];
-            this.contents.forEach(item => {
-                if (item instanceof Graph)
-                    roots = [...roots, ...item.getRoots().asArray()];
-                else
-                    roots.push(item);
-            });
-            return new List(roots);
-        }    
-        throw new Error('unsupported graph type');
-    }
-
-    getLeaves() {
-        if (this.type === 'directed flow') {
-            const leaf = this.contents[this.size - 1];
-            return leaf instanceof Graph ? leaf.getLeaves() : new List([leaf]);
-        }
-        if (this.type === 'directed fork') {
-            let leaves = []
-            this.contents.forEach(item => {
-                if (item instanceof Graph)
-                    leaves = [...leaves, ...item.getLeaves().asArray()];
-                else
-                    leaves.push(item);
-            });
-            return new List(leaves);
-        }
-        throw new Error('unsupported graph type');
     }
 
     order(type) {    
