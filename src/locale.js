@@ -53,7 +53,7 @@ modules.locale = '2020-August-05';
 var Localizer;
 var SnapTranslator = new Localizer();
 
-function localize(string) {
+localize = function (string) {
     return SnapTranslator.translate(string);
 }
 
