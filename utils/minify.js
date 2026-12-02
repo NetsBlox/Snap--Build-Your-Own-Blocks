@@ -43,20 +43,18 @@ async function getChangedPaths() {
 
 async function minifyJS() {
   // Get the given js files
-  var devHtml = await fsp.readFile("index.dev.html", "utf8"),
+  const devHtml = await fsp.readFile("index.mustache", "utf8")
+
+  var scriptsHtml = getDevScripts(devHtml),
     re = /text\/javascript" src="(.*)">/,
-    match = devHtml.match(re),
+    match = scriptsHtml.match(re),
     srcFiles = [];
 
   while (match) {
     srcFiles.push(match[1]);
-    devHtml = devHtml.substring(match.index + match[0].length);
-    match = devHtml.match(re);
+    scriptsHtml = scriptsHtml.substring(match.index + match[0].length);
+    match = scriptsHtml.match(re);
   }
-
-  // don't duplicate the main.js file
-  const RESERVED_FILE = "main.js";
-  srcFiles = srcFiles.filter((f) => !f.endsWith(RESERVED_FILE));
 
   const srcPath = path.join("dist", "app.js");
   const minPath = srcPath.replace(/\.js$/, ".min.js");
@@ -89,4 +87,12 @@ async function unlinkFile(path) {
     }
   }
 }
+
+/** @param {string} htmlString  */
+function getDevScripts(htmlString) {
+  const start = htmlString.indexOf("{{#IS_DEV_MODE}}");
+  const end = htmlString.indexOf("{{/IS_DEV_MODE}}");
+  return htmlString.slice(start, end);
+}
+
 /* eslint-enable no-console */

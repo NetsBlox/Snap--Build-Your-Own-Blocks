@@ -631,6 +631,17 @@ SyntaxElementMorph.prototype.labelParts = {
         menu: 'rpcActions',
         readonly: true
     },
+    '%nnNames': {
+        type: 'input',
+        menu: 'nnNamesMenu',
+        tags: 'static',
+        readonly: true
+    },
+    '%nnSizes': {  // the size of each dimension, none for a single number
+        type: 'multi',
+        slots: '%n',
+        defaults: 1
+    },
     '%rpcMethod': {
         type: 'rpcInput'
     },

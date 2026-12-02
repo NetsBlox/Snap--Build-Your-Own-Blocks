@@ -4,14 +4,18 @@
    MessageFrame, BlockMorph, ToggleMorph, MessageCreatorMorph,
    VariableDialogMorph, contains, List, CommandBlockMorph,
    MessageType, isNil, RingMorph, SnapActions, RoomEditorMorph, NetsBloxMorph,
-   SnapUndo, newCanvas, ReplayControls, WatcherMorph */
+   SnapUndo, newCanvas, ReplayControls, WatcherMorph, NNWorkspace */
 
 // Add network, custom categories
 SpriteMorph.prototype.categories.splice(8, 0, 'network');
 SpriteMorph.prototype.categories.splice(9, 0, 'custom');
 
+// Neural Network blocks (only shown when the Neural Network tab is enabled)
+SpriteMorph.prototype.categories.splice(10, 0, 'nn');
+
 SpriteMorph.prototype.blockColor.network = new Color(217, 77, 17);
 SpriteMorph.prototype.blockColor.custom = new Color(120, 120, 120);
+SpriteMorph.prototype.blockColor.nn = new Color(20, 140, 150);
 
 // Additional block definitions
 // RPC's
@@ -179,11 +183,107 @@ SpriteMorph.prototype.initBlocks = function () {
         terminal: true
     };
 
+    // Neural Networks
+    SpriteMorph.prototype.blocks.reportNNForward = {
+        type: 'reporter',
+        category: 'nn',
+        spec: 'run network %nnNames with inputs %l',
+        help: 'Runs the neural network on a list of inputs (one per input node).\nReports a list with the value of each output node.\nAn input can be a number or a list of numbers, such as an image.'
+    };
+
+    SpriteMorph.prototype.blocks.doNNBackward = {
+        type: 'command',
+        category: 'nn',
+        spec: 'compute gradients of %n',
+        help: 'Computes how much the given number (for example a loss) changes\nwhen each weight of each neural network changes.\nRead the result with the "gradients of" block.'
+    };
+
+    SpriteMorph.prototype.blocks.reportNNGradients = {
+        type: 'reporter',
+        category: 'nn',
+        spec: 'gradients of %nnNames',
+        help: 'Reports a list with the most recently computed gradient of each weight,\nin the same order as the "weights of" block.'
+    };
+
+    SpriteMorph.prototype.blocks.reportNNWeights = {
+        type: 'reporter',
+        category: 'nn',
+        spec: 'weights of %nnNames',
+        help: 'Reports a list of the weights of the neural network.\nThe numbers shown on the connections in the Neural Network tab give the order.\nThe weights inside of nodes come after those of the connections.\nConnections with a fixed weight are left out.'
+    };
+
+    SpriteMorph.prototype.blocks.doSetNNWeights = {
+        type: 'command',
+        category: 'nn',
+        spec: 'set weights of %nnNames to %l'
+    };
+
+    SpriteMorph.prototype.blocks.doRandomizeNNWeights = {
+        type: 'command',
+        category: 'nn',
+        spec: 'randomize weights of %nnNames'
+    };
+
+    SpriteMorph.prototype.blocks.doDeclareNNNodeWeights = {
+        type: 'command',
+        category: 'nn',
+        spec: 'node weights %upvar size %nnSizes',
+        defaults: ['w', [3]],
+        help: 'For the script of a node: gives the node weights of its own,\nwhich are trained like the weights on the connections.\nDrag the variable out of the block to use them.\nWithout a size it is a single number, with one size a list,\nwith two sizes a table (a list of lists), and so on.'
+    };
+
+    SpriteMorph.prototype.blocks.reportNNUntracked = {
+        type: 'reporter',
+        category: 'nn',
+        spec: 'untracked %n',
+        help: 'Reports the number without the record of how it was computed,\nso gradients are no longer tracked through it.'
+    };
+
     if (NetsBloxExtensions) {
         NetsBloxExtensions.initBlocks();
     }
 };
 SpriteMorph.prototype.initBlocks();
+
+// Neural Network palette
+
+SpriteMorph.prototype.nnBlockTemplates = function (block) {
+    // "block" is the template factory of blockTemplates()
+    var stage = this.parentThatIsA(StageMorph),
+        names = stage && stage.nnWorkspace ?
+            stage.nnWorkspace.networkNames() : [];
+
+    function template(selector) {
+        var tmpl = block(selector);
+        if (tmpl && names.length) {
+            // start out with the first network selected
+            tmpl.inputs().forEach(function (slot) {
+                if (slot.choices === 'nnNamesMenu') {
+                    slot.setContents(names[0]);
+                }
+            });
+        }
+        return tmpl;
+    }
+
+    return [
+        template('reportNNForward'),
+        '-',
+        template('doNNBackward'),
+        template('reportNNGradients'),
+        '-',
+        template('reportNNWeights'),
+        template('doSetNNWeights'),
+        template('doRandomizeNNWeights'),
+        '-',
+        template('doDeclareNNNodeWeights'),
+        '-',
+        template('reportNNUntracked')
+    ];
+};
+
+StageMorph.prototype.nnBlockTemplates =
+    SpriteMorph.prototype.nnBlockTemplates;
 
 // SpriteMorph project/sead id(s)
 
@@ -300,6 +400,7 @@ StageMorph.prototype.deleteMessageType =
 StageMorph.prototype._init = StageMorph.prototype.init;
 StageMorph.prototype.init = function (globals) {
     this.messageTypes = new MessageFrame();
+    this.nnWorkspace = new NNWorkspace();  // neural networks & node types
 
     this.addMessageType({  // Add initial message type
         name: 'message',

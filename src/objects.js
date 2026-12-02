@@ -2613,6 +2613,10 @@ SpriteMorph.prototype.blockTemplates = function (category) {
             blocks.push(button);
         }
 
+    } else if (cat === 'nn') {
+
+        this.nnBlockTemplates(block).forEach(each => blocks.push(each));
+
     } else if (cat === 'control') {
 
         blocks.push(block('receiveGo'));
@@ -3403,7 +3407,10 @@ SpriteMorph.prototype.blocksMatching = function (
     Object.keys(blocksDict).forEach(selector => {
         if (!StageMorph.prototype.hiddenPrimitives[selector] &&
                 contains(types, blocksDict[selector].type) &&
-                !blocksDict[selector].deprecated) {
+                !blocksDict[selector].deprecated &&
+                // the neural network blocks come with the Neural Network tab
+                (blocksDict[selector].category !== 'nn' ||
+                    MorphicPreferences.showNNTab)) {
             var block = blocksDict[selector],
                 spec = localize(block.alias || block.spec).toLowerCase(),
                 rel = relevance(labelOf(spec), search);
@@ -9073,6 +9080,10 @@ StageMorph.prototype.blockTemplates = function (category) {
             button.showHelp = BlockMorph.prototype.showHelp;
             blocks.push(button);
         }
+
+    } else if (cat === 'nn') {
+
+        this.nnBlockTemplates(block).forEach(each => blocks.push(each));
 
     } else if (cat === 'control') {
 

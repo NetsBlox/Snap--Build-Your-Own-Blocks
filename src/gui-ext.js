@@ -9,7 +9,17 @@
 // And other misc things
 ////////////////////////////////////////////////////
 
+// The Neural Network tab (and its blocks) are hidden until turned on in the
+// settings menu. The choice is kept, like the other settings there.
 MorphicPreferences.showNNTab = false;
+(function () {
+    var applySavedSettings = IDE_Morph.prototype.applySavedSettings;
+
+    IDE_Morph.prototype.applySavedSettings = function () {
+        applySavedSettings.call(this);
+        MorphicPreferences.showNNTab = !!this.getSetting('nntab');
+    };
+})();
 IDE_Morph.prototype.UrlActionRegistry = {};
 IDE_Morph.prototype.parseUrlAnchors = function (querystring, hash) {
     // Parse the hash options
@@ -48,8 +58,16 @@ IDE_Morph.prototype.getUrlSettings = function (querystring, hash) {
 
 IDE_Morph.prototype.toggleNNTab = function () {
     MorphicPreferences.showNNTab = !MorphicPreferences.showNNTab;
+    if (MorphicPreferences.showNNTab) {
+        this.saveSetting('nntab', true);
+    } else {
+        this.removeSetting('nntab');
+        if (this.currentTab === 'nn') {  // it is gone
+            this.currentTab = 'scripts';
+        }
+    }
     this.refreshIDE();
-}
+};
 
 class UrlParamError extends Error {}
 class MissingParameterError extends UrlParamError {

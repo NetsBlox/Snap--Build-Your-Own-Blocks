@@ -1332,20 +1332,26 @@ NetsBloxMorph.prototype.unlinkAccount = async function (account) {
 };
 
 NetsBloxMorph.prototype.createNN = function () {
-    this.nn = new NNManagerMorph();
+    // the node editor shows the networks of the current project, which
+    // live on the stage (and are saved with it)
+    this.nn = new NNManagerMorph(this);
 };
+
+// the project's neural network models
+Object.defineProperty(NetsBloxMorph.prototype, 'neuralNetworks', {
+    get: function () {
+        return this.stage ? this.stage.nnWorkspace.networks : [];
+    }
+});
 
 // Add createPalette hook
 NetsBloxMorph.prototype.createPalette = function (forSearching) {
     NetsBloxMorph.uber.createPalette.call(this, forSearching);
     const _ReactToDropOf = this.palette.reactToDropOf;
     this.palette.reactToDropOf = (droppedMorph, hand) => {
-        if (droppedMorph instanceof NNNodeMorph) {
-            if (droppedMorph.id) {
-                SnapActions.removeNNNode(droppedMorph);
-            } else {
-                droppedMorph.perish();
-            }
+        if (droppedMorph instanceof NNNodeMorph ||
+                droppedMorph instanceof NNNodeGroupMorph) {
+            droppedMorph.remove();
         } else {
             _ReactToDropOf.call(this, droppedMorph, hand);
         }
