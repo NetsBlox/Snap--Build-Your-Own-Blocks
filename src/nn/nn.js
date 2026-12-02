@@ -1,5 +1,5 @@
 /* globals FrameMorph, ScrollFrameMorph, PushButtonMorph, Morph, StringMorph,
-   HandMorph, SymbolMorph, ActionManager, SnapUndo, NeuralNetwork,
+   HandMorph, SymbolMorph, SyntaxElementMorph, ActionManager, SnapUndo, NeuralNetwork,
    List, TableDialogMorph, MenuMorph, DialogBoxMorph, BlockEditorMorph, IDE_Morph, SpriteMorph,
    StageMorph, Color, Point, Rectangle, WHITE, CLEAR, nop, radians, localize,
    SnapActions, NNNode, NNNodeDefinition, PrototypeHatBlockMorph,
@@ -39,6 +39,16 @@ const NN_HIGHLIGHT_COLOR = new Color(153, 255, 213);
         return original.apply(this, arguments);
     };
 });
+
+// Scrolling with the ctrl (or cmd) key held down zooms the node editor, as
+// does pinching on a trackpad (which comes as such a scroll)
+(function () {
+    const original = HandMorph.prototype.processMouseScroll;
+    HandMorph.prototype.processMouseScroll = function (event) {
+        this.isZoomScroll = !!(event && (event.ctrlKey || event.metaKey));
+        return original.apply(this, arguments);
+    };
+})();
 
 // The Neural Network tab: a node editor which is a view of the model in
 // nn-model.js. Every gesture calls the model API and the morphs are then
@@ -150,6 +160,9 @@ class NNNodeMorph extends Morph {
         this.nodeId = null;  // set once the node is part of a network
         this.isTemplate = true;  // palette nodes are copied when dragged
         this.selected = false;
+        this.scale = 1;  // set by the canvas, which can be zoomed
+        this.stackSize = 0;  // in a stack: how many nodes it has (else 0)
+        this.isFrontOfStack = false;
 
         this.setColor(NNNodeMorph.colorFor(type));
 
@@ -200,18 +213,61 @@ class NNNodeMorph extends Morph {
         }
     }
 
+    // how big I am: 1 is NNNodeMorph.SIZE
+    setScale(scale) {
+        if (scale === this.scale) {
+            return;
+        }
+        this.scale = scale;
+        [this.input, this.output].forEach(port => {
+            if (port) {
+                port.setExtent(new Point(10, 10).multiplyBy(scale));
+            }
+        });
+        this.setLabel(this.labelText);
+    }
+
+    // Dragged out of the palette: as big as the nodes on the canvas, and
+    // still under the mouse where it was picked up
+    reactToTemplateCopy() {
+        const manager = this.nnManager,
+            world = manager ? manager.world() : null;
+
+        if (!world) {
+            return;
+        }
+        const scale = manager.graph.canvas.scale(),
+            hand = world.hand.position(),
+            // where in me the mouse is, from 0 to 1
+            grip = hand.subtract(this.position()).divideBy(this.width());
+
+        this.setScale(scale);
+        this.setPosition(hand.subtract(grip.multiplyBy(this.width())));
+    }
+
+    // in a stack of the given size (0: not in one); the node in front
+    // shows how many there are
+    setStack(size, isFront) {
+        if (size !== this.stackSize || isFront !== this.isFrontOfStack) {
+            this.stackSize = size;
+            this.isFrontOfStack = isFront;
+            this.rerender();
+        }
+    }
+
     setLabel(text) {
-        const maxWidth = NNNodeMorph.SIZE - 16;
+        const scale = this.scale,
+            maxWidth = (NNNodeMorph.SIZE - 16) * scale;
         let label = text;
 
         this.labelText = text;
         this.name.text = label;
-        this.name.fontSize = NNNodeMorph.FONT_SIZE;
+        this.name.fontSize = NNNodeMorph.FONT_SIZE * scale;
         this.name.fixLayout();
         // a long name is shown smaller before it is cut short
         while (this.name.width() > maxWidth &&
-                this.name.fontSize > NNNodeMorph.MIN_FONT_SIZE) {
-            this.name.fontSize -= 1;
+                this.name.fontSize > NNNodeMorph.MIN_FONT_SIZE * scale) {
+            this.name.fontSize -= Math.max(0.5, scale);
             this.name.fixLayout();
         }
         while (this.name.width() > maxWidth && label.length > 1) {
@@ -224,8 +280,12 @@ class NNNodeMorph extends Morph {
     }
 
     fixLayout() {
-        this.bounds.setExtent(new Point(NNNodeMorph.SIZE, NNNodeMorph.SIZE));
+        const size = NNNodeMorph.SIZE * this.scale;
+
+        this.bounds.setExtent(new Point(size, size));
         this.name.setCenter(this.center());
+        // (too small to read when zoomed far out)
+        this.name.isVisible = this.name.fontSize >= 4;
 
         if (this.input) {
             this.input.setCenter(new Point(this.left(), this.center().y));
@@ -237,18 +297,37 @@ class NNNodeMorph extends Morph {
 
     /** @param {CanvasRenderingContext2D} ctx */
     render(ctx) {
+        const scale = this.scale;
+
         this.shape(ctx);
         ctx.closePath();
         ctx.fillStyle = this.color.toString();
         ctx.fill();
 
+        if (this.stackSize) {  // an edge, so the cards of a stack stand apart
+            ctx.save();
+            ctx.clip();
+            ctx.strokeStyle = this.color.darker(35).toString();
+            ctx.lineWidth = Math.max(1, 3 * scale);
+            ctx.stroke();
+            ctx.restore();
+        }
         if (this.selected) {  // a border, just inside my shape
             ctx.save();
             ctx.clip();
             ctx.strokeStyle = NN_HIGHLIGHT_COLOR.toString();
-            ctx.lineWidth = 8;
+            ctx.lineWidth = 8 * scale;
             ctx.stroke();
             ctx.restore();
+        }
+        if (this.stackSize && this.isFrontOfStack) {  // "x16"
+            const text = '\u00D7' + this.stackSize,
+                fontSize = Math.max(7, 13 * scale);
+            ctx.font = 'bold ' + fontSize + 'px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = this.color.darker(45).toString();
+            ctx.fillText(text, this.width() / 2, this.height() * 0.78);
         }
     }
 
@@ -258,6 +337,11 @@ class NNNodeMorph extends Morph {
         const halfWidth = this.width() / 2;
         ctx.beginPath();
         ctx.arc(halfWidth, halfWidth, halfWidth, radians(0), radians(360));
+    }
+
+    // private - the corners of the flat side of a half circle
+    rounding() {
+        return 10 * this.scale;
     }
 
     setSelected(selected) {
@@ -321,11 +405,15 @@ class NNNodeMorph extends Morph {
     selectForEdit() {
         const canvas = this.parent instanceof NNFrameMorph ? this.parent : null;
 
-        if (canvas && canvas.selections.length > 1 &&
-                canvas.selections.includes(this.nodeId)) {
-            return new NNNodeGroupMorph(canvas);
+        if (!canvas || !canvas.network) {
+            return this;
         }
-        return this;
+        // the selection if I am in it, and the rest of my stack
+        const ids = canvas.network.withStacks(
+            canvas.selections.includes(this.nodeId) ?
+                canvas.selections : [this.nodeId]
+        );
+        return ids.length > 1 ? new NNNodeGroupMorph(canvas, ids) : this;
     }
 
     userMenu() {
@@ -393,7 +481,16 @@ class NNNodeMorph extends Morph {
                 );
             });
         }
-        menu.addItem('duplicate', () => canvas.duplicate([this.nodeId]));
+        if (node && node.stack !== null) {
+            menu.addItem(
+                'unstack',
+                () => canvas.unstack([this.nodeId]),
+                'lay out the nodes of\nthis stack in a column'
+            );
+        }
+        menu.addItem('duplicate', () => canvas.duplicate(
+            canvas.network.withStacks([this.nodeId])
+        ));
         menu.addItem(
             'disconnect',
             () => canvas.disconnect([this.nodeId]),
@@ -416,7 +513,7 @@ class NNInputNodeMorph extends NNNodeMorph {
 
     /** @param {CanvasRenderingContext2D} ctx */
     shape(ctx) {
-        const rounding = 10;
+        const rounding = this.rounding();
         const width = this.width();
         const height = this.height();
         const halfWidth = width / 2;
@@ -436,7 +533,7 @@ class NNOutputNodeMorph extends NNNodeMorph {
 
     /** @param {CanvasRenderingContext2D} ctx */
     shape(ctx) {
-        const rounding = 10;
+        const rounding = this.rounding();
         const width = this.width();
         const height = this.height();
         const halfWidth = width / 2;
@@ -452,11 +549,12 @@ class NNOutputNodeMorph extends NNNodeMorph {
 // on this invisible morph, which is what the hand moves around, and taken
 // off again where it is dropped.
 class NNNodeGroupMorph extends Morph {
-    constructor(canvas) {
+    constructor(canvas, ids) {
         super();
-        const nodes = canvas.selections
-            .map(id => canvas.nodeMorphs.get(id))
-            .filter(morph => morph);
+        // (in the order they are drawn, so that stacks look the same)
+        const nodes = canvas.children.filter(morph =>
+            morph instanceof NNNodeMorph && ids.includes(morph.nodeId)
+        );
 
         this.isDraggable = true;
         this.noDropShadow = true;
@@ -549,6 +647,97 @@ class NNFrameMorph extends FrameMorph {
         // Where the model's (0, 0) is on screen. Not simply my top left
         // corner, because that changes as I grow to fit my nodes.
         this.origin = this.position();
+
+        // How big things are drawn: the zoom of the blocks (in the settings
+        // menu) times my own zoom, which zooms in and out of the network
+        this.zoom = NNFrameMorph.DEFAULT_ZOOM;
+        this.shownScale = null;
+    }
+
+    scale() {
+        return SyntaxElementMorph.prototype.scale * this.zoom;
+    }
+
+    // where a place in the network is on screen, and the other way around
+    toScreen(position) {
+        return this.origin.add(
+            new Point(position.x, position.y).multiplyBy(this.scale())
+        );
+    }
+
+    toModel(point) {
+        const position = point.subtract(this.origin)
+            .divideBy(this.scale()).round();
+        return {x: position.x, y: position.y};
+    }
+
+    // Zoom to the given factor, keeping what is at the given point on
+    // screen (by default the middle of what can be seen) where it is
+    setZoom(zoom, fixedPoint) {
+        const frame = this.scrollFrame,
+            point = fixedPoint || (frame ? frame.center() : this.center()),
+            clamped = Math.min(NNFrameMorph.MAX_ZOOM,
+                Math.max(NNFrameMorph.MIN_ZOOM, zoom)),
+            before = this.scale();
+
+        if (clamped === this.zoom) {
+            return;
+        }
+        this.zoom = clamped;
+        // the place in the network under that point stays under it
+        this.origin = point.subtract(
+            point.subtract(this.origin).multiplyBy(this.scale() / before)
+        );
+        this.rebuild();
+        this.keepNodesInView();
+    }
+
+    zoomBy(factor, fixedPoint) {
+        this.setZoom(this.zoom * factor, fixedPoint);
+    }
+
+    // zoom so that all the nodes can be seen, but not beyond 100%
+    zoomToFit() {
+        const frame = this.scrollFrame,
+            nodes = this.network ? Array.from(this.network.nodes.values()) : [];
+
+        if (!frame || !nodes.length) {
+            this.setZoom(1);
+            return;
+        }
+        const size = NNNodeMorph.SIZE,
+            margin = {left: 30, top: 70, right: 30, bottom: 20},
+            left = Math.min(...nodes.map(node => node.position.x)),
+            top = Math.min(...nodes.map(node => node.position.y)),
+            width = Math.max(...nodes.map(node => node.position.x)) + size - left,
+            height = Math.max(...nodes.map(node => node.position.y)) + size - top,
+            room = new Point(
+                frame.width() - margin.left - margin.right,
+                frame.height() - margin.top - margin.bottom
+            ),
+            zoom = Math.min(room.x / width, room.y / height, 1) /
+                SyntaxElementMorph.prototype.scale;
+
+        this.zoom = Math.min(NNFrameMorph.MAX_ZOOM,
+            Math.max(NNFrameMorph.MIN_ZOOM, zoom));
+        // the network's top left corner at the frame's top left corner
+        this.setPosition(frame.position());
+        this.origin = frame.position()
+            .add(new Point(margin.left, margin.top))
+            .subtract(new Point(left, top).multiplyBy(this.scale()));
+        this.rebuild();
+        frame.adjustScrollBars();
+    }
+
+    // private - after zooming: never leave the nodes off to one side,
+    // where the scroll bars could not get to them
+    keepNodesInView() {
+        const frame = this.scrollFrame;
+
+        if (frame) {
+            this.adjustBounds();
+            frame.adjustScrollBars();
+        }
     }
 
     moveBy(delta) {
@@ -610,21 +799,33 @@ class NNFrameMorph extends FrameMorph {
             return;
         }
 
+        const scale = this.scale(),
+            stacked = new Map();  // stack id -> its nodes, back to front
+
         network.nodes.forEach(node => {
             const morph = NNNodeMorph.forType(node.type, node.definition);
             morph.nodeId = node.id;
             morph.isTemplate = false;
             morph.isDraggable = true;
+            morph.setScale(scale);
             morph.setLabel(
                 node.definition ? node.label()
                     : localize(node.typeName()) + ' ' + (node.index || node.id)
             );
-            morph.setPosition(
-                this.origin.add(new Point(node.position.x, node.position.y))
-            );
+            morph.setPosition(this.toScreen(node.position));
             this.add(morph);
             this.nodeMorphs.set(node.id, morph);
+            if (node.stack !== null && !stacked.has(node.stack)) {
+                stacked.set(node.stack, network.stackMembers(node.stack));
+            }
         });
+        // the cards of a stack: each one in front of the one before it
+        stacked.forEach(members => members.forEach((node, i) => {
+            const morph = this.nodeMorphs.get(node.id);
+            this.add(morph);  // (to the front)
+            morph.setStack(members.length, i === members.length - 1);
+        }));
+        this.shownScale = scale;
         network.edges.forEach(edge => this.edges.push(new NNEdge(edge.id)));
 
         if (this.hangingEdge && !network.nodes.has(
@@ -738,8 +939,11 @@ class NNFrameMorph extends FrameMorph {
     }
 
     showsAllLabels() {
+        // (zoomed out, the labels would cover the network)
         return this.showsLabels === null ?
-            this.edges.length <= NNFrameMorph.MOST_LABELS : this.showsLabels;
+            this.edges.length <= NNFrameMorph.MOST_LABELS &&
+                this.scale() >= 0.6
+            : this.showsLabels;
     }
 
     // private - which edges the mouse is pointing out: the one it is on,
@@ -798,13 +1002,15 @@ class NNFrameMorph extends FrameMorph {
             color = (weight < 0 ?
                 NNFrameMorph.NEGATIVE_COLOR : NNFrameMorph.POSITIVE_COLOR
             ).toString(),
-            width = 1.5 + Math.min(Math.abs(weight) || 0, 3) * 2 +
-                (standsOut ? 2 : 0),
+            // (thinner when zoomed out, but not too thin to see)
+            scale = Math.max(0.35, Math.min(this.scale(), 2)),
+            width = (1.5 + Math.min(Math.abs(weight) || 0, 3) * 2 +
+                (standsOut ? 2 : 0)) * scale,
             angle = Math.atan2(end.y - start.y, end.x - start.x),
-            head = 8 + width,
+            head = (8 * scale) + width,
             tip = new Point(
-                end.x - Math.cos(angle) * 6,
-                end.y - Math.sin(angle) * 6
+                end.x - Math.cos(angle) * 6 * this.scale(),
+                end.y - Math.sin(angle) * 6 * this.scale()
             );
 
         ctx.strokeStyle = color;
@@ -854,7 +1060,7 @@ class NNFrameMorph extends FrameMorph {
         const [start, end] = ends,
             text = (model.fixed ? localize('fixed') : '#' + position) + ': ' +
                 NNFrameMorph.formatWeight(model.weight),
-            fontSize = 11,
+            fontSize = Math.max(9, 11 * Math.min(this.scale(), 2)),
             center = new Point(
                 start.x + (end.x - start.x) * NNFrameMorph.LABEL_PLACE,
                 start.y + (end.y - start.y) * NNFrameMorph.LABEL_PLACE
@@ -894,7 +1100,7 @@ class NNFrameMorph extends FrameMorph {
             end = (to ? to.input.center() : hand).subtract(this.position());
 
         ctx.strokeStyle = IDE_Morph.prototype.buttonLabelColor.toString();
-        ctx.lineWidth = 3;
+        ctx.lineWidth = Math.max(1.5, 3 * this.scale());
         ctx.lineCap = 'round';
         ctx.setLineDash([6, 6]);
         ctx.beginPath();
@@ -927,7 +1133,8 @@ class NNFrameMorph extends FrameMorph {
         if (this.selectBox && world && world.hand.mouseButton !== 'left') {
             this.finishSelection();  // let go somewhere else
         }
-        if (this.network.version !== this.shownVersion && !isBusy) {
+        if ((this.network.version !== this.shownVersion ||
+                this.scale() !== this.shownScale) && !isBusy) {
             this.rebuild();
         } else if (this.hangingEdge || isDragging || this.selectBox ||
                 this.updateFocus()) {
@@ -946,10 +1153,7 @@ class NNFrameMorph extends FrameMorph {
     }
 
     reactToDropOf(aMorph) {
-        const placeOf = morph => {
-            const position = morph.position().subtract(this.origin).round();
-            return {x: position.x, y: position.y};
-        };
+        const placeOf = morph => this.toModel(morph.position());
         let done;
 
         // (Until the edit has been made the dropped nodes stay where they
@@ -1047,17 +1251,20 @@ class NNFrameMorph extends FrameMorph {
     }
 
     // make the nodes with the given ids the selection
+    // (a stack is selected as a whole)
     select(ids) {
-        this.selections = Array.from(new Set(ids))
+        const network = this.network;
+        this.selections = (network ? network.withStacks(ids) : [])
             .filter(id => this.nodeMorphs.has(id));
         this.updateHighlights();
     }
 
     toggleSelection(nodeId) {
+        const stack = this.network.withStacks([nodeId]);
         this.select(
             this.selections.includes(nodeId) ?
-                this.selections.filter(id => id !== nodeId)
-                : this.selections.concat(nodeId)
+                this.selections.filter(id => !stack.includes(id))
+                : this.selections.concat(stack)
         );
     }
 
@@ -1093,9 +1300,35 @@ class NNFrameMorph extends FrameMorph {
             localize('disconnect') + ' ' + nodes,
             () => this.disconnect(this.selections)
         );
+        const stacks = new Set(this.selections.map(id =>
+            this.network.nodes.get(id).stack
+        ));
+        if (count > 1 && (stacks.size > 1 || stacks.has(null))) {
+            item(
+                localize('stack') + ' ' + nodes,
+                () => this.stack(this.selections)
+            );
+        }
+        if (Array.from(stacks).some(stack => stack !== null)) {
+            item(localize('unstack'), () => this.unstack(this.selections));
+        }
         item(
             localize('delete') + ' ' + nodes,
             () => this.removeNodes(this.selections)
+        );
+    }
+
+    // Put the given nodes on a stack: they stay where the one highest up
+    // is, and are dragged and selected together
+    stack(ids) {
+        return this.edit('stackNNNodes', network => network.stackNodes(ids))
+            .then(() => this.select(ids));
+    }
+
+    // lay out the nodes of the stacks of the given nodes in columns
+    unstack(ids) {
+        return this.edit('unstackNNNodes', network =>
+            network.unstackNodes(ids, NNNodeMorph.SIZE + 20)
         );
     }
 
@@ -1130,13 +1363,17 @@ class NNFrameMorph extends FrameMorph {
 
         if (frame) {
             // closer together, if that is what it takes to see them all
-            metrics.columnGap = gap(frame.width() - 80, layers.length, 150, 70);
-            metrics.rowGap = gap(
-                frame.height() - 100,
-                Math.max(0, ...layers.map(layer => layer.length)),
-                30,
-                10
+            // (at this zoom)
+            const scale = this.scale(),
+                tallest = Math.max(0, ...this.network.layersKeepingStacks()
+                    .map(layer => this.network.stackedItems(layer).length));
+            metrics.columnGap = gap(
+                frame.width() / scale - 80,
+                layers.length,
+                150,
+                70
             );
+            metrics.rowGap = gap(frame.height() / scale - 100, tallest, 30, 10);
         }
         return this.edit('cleanUpNN', network => network.arrange(metrics))
             .then(() => this.scrollToStart());
@@ -1223,6 +1460,26 @@ class NNFrameMorph extends FrameMorph {
             return box && point.x >= box.left && point.x <= box.right &&
                 point.y >= box.top && point.y <= box.bottom;
         }) || null;
+    }
+
+    // The ports of the nodes come first: in a stack a little of each one
+    // is behind the next node, and a port is small to click on
+    topMorphAt(point) {
+        if (!this.isVisible) {
+            return null;
+        }
+        for (let i = this.children.length - 1; i >= 0; i -= 1) {
+            const morph = this.children[i];
+            if (morph instanceof NNNodeMorph && morph.isVisible) {
+                for (const port of [morph.output, morph.input]) {
+                    if (port && port.center().distanceTo(point) <=
+                            port.width() / 2 + 1) {
+                        return port;
+                    }
+                }
+            }
+        }
+        return super.topMorphAt(point);
     }
 
     // the edge whose label or line is at the given position (if any)
@@ -1376,6 +1633,9 @@ NNFrameMorph.NEGATIVE_COLOR = new Color(225, 85, 60);
 NNFrameMorph.LABEL_PLACE = 0.35;  // along the edge: 0 = source, 1 = target
 // with more edges than this, the weight labels would cover each other
 NNFrameMorph.MOST_LABELS = 20;
+NNFrameMorph.MIN_ZOOM = 0.04;  // a column of 100 nodes fits in
+NNFrameMorph.MAX_ZOOM = 2;
+NNFrameMorph.DEFAULT_ZOOM = 0.6;  // (a network of a few layers fits in)
 
 class NNNameMorph extends PushButtonMorph {
     constructor(callback) {
@@ -1438,7 +1698,7 @@ class NNGraphMorph extends ScrollFrameMorph {
             const morph = new PushButtonMorph(
                 null,
                 action,
-                new SymbolMorph(symbol, 12)
+                symbol ? new SymbolMorph(symbol, 12) : ''
             );
             morph.alpha = 0.6;
             morph.padding = 4;
@@ -1459,6 +1719,33 @@ class NNGraphMorph extends ScrollFrameMorph {
             'turnForward',
             () => manager.redo(),
             'redo the last\nundone change'
+        );
+
+        // zooming in and out; the zoom is shown between the buttons, and
+        // clicking it zooms to fit the network in
+        const zoomButton = (label, action, hint) => {
+            const morph = button(null, action, hint);
+            morph.labelString = label;
+            morph.fontSize = 13;
+            morph.createLabel();
+            morph.fixLayout();
+            morph.show();
+            return morph;
+        };
+        this.zoomOutButton = zoomButton(
+            '\u2212',
+            () => contents.zoomBy(1 / 1.25),
+            'zoom out\n(or scroll with ctrl held down)'
+        );
+        this.zoomLabel = zoomButton(
+            '100%',
+            () => contents.zoomToFit(),
+            'zoom to fit the network'
+        );
+        this.zoomInButton = zoomButton(
+            '+',
+            () => contents.zoomBy(1.25),
+            'zoom in\n(or scroll with ctrl held down)'
         );
 
         // shown while collaborating
@@ -1490,6 +1777,44 @@ class NNGraphMorph extends ScrollFrameMorph {
             this.redoButton.left() - this.undoButton.width() - 4,
             this.top() + 12
         ));
+        this.layoutZoomButtons();
+    }
+
+    // private - bottom right, above the scroll bar
+    layoutZoomButtons() {
+        const bottom = this.bottom() - 22;
+        let right = this.right() - 22;
+
+        [this.zoomInButton, this.zoomLabel, this.zoomOutButton].forEach(morph => {
+            morph.setPosition(new Point(
+                right - morph.width(),
+                bottom - morph.height()
+            ));
+            right = morph.left() - 3;
+        });
+    }
+
+    // show the zoom (the editor's own: 100% is the size of the blocks)
+    updateZoom() {
+        const text = Math.round(this.canvas.zoom * 100) + '%';
+
+        if (text !== this.zoomLabel.labelString) {
+            this.zoomLabel.labelString = text;
+            this.zoomLabel.createLabel();
+            this.zoomLabel.fixLayout();
+            this.layoutZoomButtons();
+            this.zoomLabel.rerender();
+        }
+    }
+
+    mouseScroll(y, x) {
+        const hand = this.world() ? this.world().hand : null;
+
+        if (hand && hand.isZoomScroll) {
+            this.canvas.zoomBy(Math.pow(1.1, y || 0), hand.position());
+        } else {
+            super.mouseScroll(y, x);
+        }
     }
 
     // the undo and redo buttons are there when there is something to do
@@ -1543,6 +1868,7 @@ class NNPaletteMorph extends ScrollFrameMorph {
         this.manager = manager;
         this.nodes = [];
         this.createButton = null;
+        this.nodeScale = 1;  // see updateScale()
 
         this.acceptsDrops = false;
         this.contents.acceptsDrops = false;
@@ -1586,7 +1912,11 @@ class NNPaletteMorph extends ScrollFrameMorph {
                 new NNNodeMorph("custom", definition)
             )
         );
-        this.nodes.forEach(node => this.addContents(node));
+        this.nodes.forEach(node => {
+            node.nnManager = this.manager;  // (the copies dragged out, too)
+            node.setScale(this.nodeScale);
+            this.addContents(node);
+        });
 
         this.createButton = new NNCreateNodeButton(this, this.openNodeCreator);
         this.addContents(this.createButton);
@@ -1597,12 +1927,31 @@ class NNPaletteMorph extends ScrollFrameMorph {
         this.manager.makeNode();
     }
 
+    // My nodes are as big as those on the canvas, as far as they fit in
+    // and can still be read (a node dragged out of me takes the canvas's
+    // size exactly, see NNNodeMorph.reactToTemplateCopy)
+    updateScale() {
+        const canvas = this.manager.graph.canvas,
+            most = Math.max(
+                NNPaletteMorph.MIN_SCALE,
+                (this.height() - 24) / NNNodeMorph.SIZE
+            ),
+            scale = Math.min(most,
+                Math.max(NNPaletteMorph.MIN_SCALE, canvas.scale()));
+
+        if (Math.abs(scale - this.nodeScale) > 0.001) {
+            this.nodeScale = scale;
+            this.nodes.forEach(node => node.setScale(scale));
+            this.fixLayout();
+        }
+    }
+
     fixLayout() {
         const origin = this.position(),
             button = this.createButton,
             // the gap closes up (to a point) to keep the button in view
             room = this.width() - (button ? button.width() : 0) -
-                this.nodes.length * NNNodeMorph.SIZE,
+                this.nodes.length * NNNodeMorph.SIZE * this.nodeScale,
             gap = Math.max(12, Math.min(37,
                 Math.floor(room / (this.nodes.length + 2))
             ));
@@ -1629,6 +1978,8 @@ class NNPaletteMorph extends ScrollFrameMorph {
         this.contents.adjustBounds();
     }
 }
+
+NNPaletteMorph.MIN_SCALE = 0.5;  // (smaller would be hard to read)
 
 class NNManagerMorph extends Morph {
     constructor(ide) {
@@ -1714,6 +2065,8 @@ class NNManagerMorph extends Morph {
         this.graph.title.setName(network.name);
         this.graph.updateSelection();
         this.graph.updateUndo();
+        this.graph.updateZoom();
+        this.palette.updateScale();
         // (only when it changes: showing and hiding redraw the canvas)
         if (SnapActions.isCollaborating() !== this.graph.notice.isVisible) {
             this.graph.notice.toggleVisibility();

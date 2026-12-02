@@ -21,6 +21,8 @@ SnapActions.addActions(
     'addNN',
     'renameNN',
     'deleteNN',
+    'stackNNNodes',
+    'unstackNNNodes',
 );
 
 ActionManager.URL = 'ws://' + SERVER_ADDRESS + '/collaboration';
@@ -188,7 +190,9 @@ ActionManager.NN_ACTIONS = [
     'deleteCustomNNNode',
     'addNN',
     'renameNN',
-    'deleteNN'
+    'deleteNN',
+    'stackNNNodes',
+    'unstackNNNodes'
 ];
 
 // all of them are undone together, in the Neural Network tab

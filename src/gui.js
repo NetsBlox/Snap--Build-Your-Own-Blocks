@@ -3521,12 +3521,11 @@ IDE_Morph.prototype.settingsMenu = function () {
         true
     );
     addPreference(
-        'Show Neural Network tab',
+        'Neural Network tab',
         'toggleNNTab',
         MorphicPreferences.showNNTab,
-        'check to hide experimental neural network tab',
-        'check to show experimental neural network tab',
-        true
+        'uncheck to hide the Neural Network\ntab and its blocks',
+        'check to show the Neural Network\ntab and its blocks'
     );
     addPreference(
         'Zebra coloring',

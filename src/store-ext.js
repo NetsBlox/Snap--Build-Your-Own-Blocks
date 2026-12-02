@@ -114,13 +114,15 @@ NNWorkspace.prototype.toXML = function (serializer) {
 NeuralNetwork.prototype.toXML = function (serializer) {
     var nodes = Array.from(this.nodes.values()).map(function (node) {
             return serializer.format(
-                '<node id="@" type="@"%% x="@" y="@">%</node>',
+                '<node id="@" type="@"%%% x="@" y="@">%</node>',
                 node.id,
                 node.type,
                 node.isIndexed() ?
                     serializer.format(' index="@"', node.index) : '',
                 node.definition ?
                     serializer.format(' def="@"', node.definition.name) : '',
+                node.stack !== null ?
+                    serializer.format(' stack="@"', node.stack) : '',
                 node.position.x,
                 node.position.y,
                 // the weights inside the node, row by row
@@ -188,7 +190,8 @@ NetsBloxSerializer.prototype.loadNeuralNetworks = function (stage, model) {
                 +attrs.index || null,
                 {x: +attrs.x || 0, y: +attrs.y || 0},
                 attrs.type === 'custom' ?
-                    workspace.getDefinition(attrs.def) : null
+                    workspace.getDefinition(attrs.def) : null,
+                +attrs.stack || null
             )) {
                 return;
             }
@@ -216,6 +219,7 @@ NetsBloxSerializer.prototype.loadNeuralNetworks = function (stage, model) {
             );
         });
         network.nextId = Math.max(network.nextId, +child.attributes.nextId || 1);
+        network.dissolveLoneStacks();  // (if a node could not be loaded)
         workspace.networks.push(network);
     });
 

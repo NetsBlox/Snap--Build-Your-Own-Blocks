@@ -171,6 +171,24 @@ describe('neural networks', function() {
         NeuralNetwork = lookup('NeuralNetwork');
         NNWorkspace = lookup('NNWorkspace');
         NNNodeDefinition = lookup('NNNodeDefinition');
+
+        // the tab is hidden until turned on in the settings menu: on for
+        // these tests, and as it was afterwards (without saving the setting)
+        const {MorphicPreferences} = driver.globals();
+        wasShown = MorphicPreferences.showNNTab;
+        if (!wasShown) {
+            MorphicPreferences.showNNTab = true;
+            ide().refreshIDE();
+        }
+    });
+    let wasShown;
+
+    after(() => {
+        const {MorphicPreferences} = driver.globals();
+        if (!wasShown) {
+            MorphicPreferences.showNNTab = false;
+            ide().refreshIDE();
+        }
     });
 
     afterEach(() => {
@@ -798,6 +816,194 @@ describe('neural networks', function() {
                 assert.equal(copy.weight, original.weight);
                 assert(!network.edgeBetween(inputs[0], ids[i]));
             });
+        });
+    });
+
+    describe('stacks', function() {
+        // four inputs in a column, a sum and an output
+        function column() {
+            const network = new NeuralNetwork('Net'),
+                inputs = [0, 1, 2, 3].map(i =>
+                    network.addNode('input', {x: 0, y: 120 * i}).id),
+                sum = network.addNode('sum', {x: 250, y: 0}).id,
+                output = network.addNode('output', {x: 500, y: 0}).id;
+
+            inputs.forEach(id => network.addEdge(id, sum));
+            network.addEdge(sum, output);
+            return {network, inputs, sum, output};
+        }
+        const at = (network, id) => {
+            const {x, y} = network.nodes.get(id).position;
+            return x + ',' + y;
+        };
+
+        it('should stack nodes where the highest one is, each a little lower', function() {
+            const {network, inputs} = column(),
+                {x, y} = NeuralNetwork.STACK_OFFSET,
+                stack = network.stackNodes([inputs[2], inputs[0], inputs[3]]);
+
+            assert(stack);
+            assert.equal(at(network, inputs[0]), '0,0');
+            assert.equal(at(network, inputs[2]), `${x},${y}`);
+            assert.equal(at(network, inputs[3]), `${2 * x},${2 * y}`);
+            assert.equal(at(network, inputs[1]), '0,120');  // not on it
+            assert.equal(
+                network.stackMembers(stack).map(node => node.id).join(),
+                [inputs[0], inputs[2], inputs[3]].join()
+            );
+            // the ports of one node are never behind those of the next one
+            assert(y >= 12);
+        });
+
+        it('should take a whole stack when given one of its nodes', function() {
+            const {network, inputs, sum} = column();
+
+            network.stackNodes(inputs.slice(0, 2));
+            assert.equal(network.withStacks([inputs[1]]).sort().join(),
+                inputs.slice(0, 2).sort().join());
+            // stacking a node of a stack with others: one bigger stack
+            const stack = network.stackNodes([inputs[0], inputs[2], sum]);
+            assert.equal(network.stackMembers(stack).length, 4);
+            assert.equal(network.nodes.get(inputs[1]).stack, stack);
+        });
+
+        it('should not make a stack of one, or keep one', function() {
+            const {network, inputs} = column();
+
+            assert.equal(network.stackNodes([inputs[0]]), null);
+            assert.equal(network.nodes.get(inputs[0]).stack, null);
+            network.stackNodes(inputs.slice(0, 2));
+            network.removeNode(inputs[1]);
+            assert.equal(network.nodes.get(inputs[0]).stack, null);
+        });
+
+        it('should unstack into a column', function() {
+            const {network, inputs} = column(),
+                stack = network.stackNodes(inputs);
+
+            inputs.forEach(id => {  // dragged, as a whole
+                const {x, y} = network.nodes.get(id).position;
+                network.moveNode(id, {x: x + 40, y: y + 30});
+            });
+            const freed = network.unstackNodes([inputs[2]], 120);
+            assert.equal(freed.length, 4);
+            assert(inputs.every(id => network.nodes.get(id).stack === null));
+            assert.equal(network.stackMembers(stack).length, 0);
+            assert.equal(at(network, inputs[0]), '40,30');
+            assert.equal(at(network, inputs[3]), '40,390');  // 30 + 3 x 120
+        });
+
+        it('should keep stacks together when cleaning up', function() {
+            const {network, inputs, sum, output} = column(),
+                {y} = NeuralNetwork.STACK_OFFSET;
+
+            network.stackNodes(inputs.slice(1));  // three of the four inputs
+            network.arrange({size: 100, rowGap: 30, columnGap: 150, left: 40, top: 60});
+
+            const ys = inputs.map(id => network.nodes.get(id).position.y),
+                xs = inputs.map(id => network.nodes.get(id).position.x);
+            assert.equal(new Set(xs).size, 1);  // one column
+            // a node, then the stack: its nodes the offset apart
+            assert.equal(ys[2] - ys[1], y);
+            assert.equal(ys[3] - ys[2], y);
+            assert(ys[1] >= ys[0] + 100 + 30);
+            // the other columns centered on the inputs
+            const middle = (ys[0] + ys[3] + 100) / 2;
+            assertClose(network.nodes.get(sum).position.y + 50, middle, 1);
+            assertClose(network.nodes.get(output).position.y + 50, middle, 1);
+        });
+
+        it('should copy a stack as a stack of its own', function() {
+            const {network, inputs} = column(),
+                stack = network.stackNodes(inputs.slice(0, 3)),
+                copies = network.duplicateNodes(inputs.slice(0, 3), {x: 0, y: 500});
+
+            const copied = copies[0].stack;
+            assert(copied !== null && copied !== stack);
+            assert(copies.every(node => node.stack === copied));
+            assert.equal(network.stackMembers(stack).length, 3);
+        });
+
+        it('should be saved and loaded', async function() {
+            const {network, inputs} = column(),
+                stack = network.stackNodes(inputs.slice(0, 3));
+
+            useNetwork(network);
+            await SnapActions.openProject(ide().serializer.serialize(ide().stage));
+            const loaded = workspace().getNetwork('Net');
+            assert(loaded !== network);
+            assert.equal(loaded.stackMembers(stack).length, 3);
+            assert.equal(loaded.nodes.get(inputs[3]).stack, null);
+            // new ids do not clash with the stack's
+            assert(loaded.addNode('sum').id !== stack);
+        });
+    });
+
+    describe('setting', function() {
+        let MorphicPreferences, saved;
+        const tabs = () => ide().spriteBar.tabBar.children
+            .map(tab => tab.labelString);
+        // the items of the settings menu as it is shown on a plain click
+        // (a shift-click shows those for developers as well, in red)
+        const settingsItems = () => {
+            driver.world().currentKey = null;
+            return ide().settingsMenu().items.map(item => ({
+                label: [].concat(item[0])
+                    .map(part => String(part.text || part)).join(' '),
+                isForDevelopers: !!item[3]
+            }));
+        };
+
+        before(() => {
+            MorphicPreferences = driver.globals().MorphicPreferences;
+            saved = ide().getSetting('nntab');
+        });
+
+        after(() => {  // as it was: the tab on for the other tests
+            if (saved) {
+                ide().saveSetting('nntab', saved);
+            } else {
+                ide().removeSetting('nntab');
+            }
+            if (!MorphicPreferences.showNNTab) {
+                MorphicPreferences.showNNTab = true;
+                ide().refreshIDE();
+            }
+        });
+
+        it('should be off unless turned on', function() {
+            ide().removeSetting('nntab');
+            ide().applySavedSettings();
+            assert.equal(MorphicPreferences.showNNTab, false);
+            ide().saveSetting('nntab', true);
+            ide().applySavedSettings();
+            assert.equal(MorphicPreferences.showNNTab, true);
+        });
+
+        it('should be in the settings menu for everyone', function() {
+            const item = settingsItems()
+                .find(each => each.label.includes('Neural Network tab'));
+            assert(item, settingsItems().map(each => each.label).join(' | '));
+            assert(!item.isForDevelopers);
+        });
+
+        it('should hide and show the tab and its blocks, and keep the choice', function() {
+            const categories = () => ide().categories.children
+                .map(button => button.labelString);
+
+            ide().spriteBar.tabBar.tabTo('nn');
+            ide().toggleNNTab();  // off
+            assert.equal(MorphicPreferences.showNNTab, false);
+            assert(!ide().getSetting('nntab'));
+            assert(!tabs().includes('Neural Network'), tabs().join());
+            assert(!categories().includes('Neural Net'), categories().join());
+            assert.notEqual(ide().currentTab, 'nn');
+
+            ide().toggleNNTab();  // on
+            assert.equal(MorphicPreferences.showNNTab, true);
+            assert(ide().getSetting('nntab'));
+            assert(tabs().includes('Neural Network'), tabs().join());
+            assert(categories().includes('Neural Net'), categories().join());
         });
     });
 
@@ -1653,6 +1859,8 @@ describe('neural networks', function() {
                 () => canvas.cleanUp(),
                 () => canvas.connectDensely(all),
                 () => canvas.duplicate(hiddenOf(network)),
+                () => canvas.stack(hiddenOf(network)),
+                () => canvas.unstack(hiddenOf(network).slice(0, 1)),
                 () => canvas.clickedPort('from', network.inputNodes()[0].id) ||
                     canvas.clickedPort('to', network.outputNodes()[0].id)
             ]) {
@@ -1662,9 +1870,10 @@ describe('neural networks', function() {
             }
             assert.equal(
                 types.join(),
-                'deleteNNEdges,cleanUpNN,addNNEdges,duplicateNNNodes,addNNEdges'
+                'deleteNNEdges,cleanUpNN,addNNEdges,duplicateNNNodes,' +
+                    'stackNNNodes,unstackNNNodes,addNNEdges'
             );
-            assert.equal(new Set(states).size, 6);  // each one did something
+            assert.equal(new Set(states).size, 8);  // each one did something
 
             for (let i = states.length - 2; i >= 0; i--) {
                 await undo();
@@ -1904,9 +2113,7 @@ describe('neural networks', function() {
             const {MorphicPreferences} = driver.globals(),
                 tab = ide().currentTab;
 
-            if (!MorphicPreferences.showNNTab) {
-                this.skip();
-            }
+            assert(MorphicPreferences.showNNTab);
             ide().spriteBar.tabBar.tabTo('nn');  // (palettes in view)
             try {
                 await dropOnPalettes();
@@ -2017,6 +2224,7 @@ describe('neural networks', function() {
                     return [alphaAt(3) > 0, alphaAt(morph.width() - 4) > 0];
                 };
 
+            canvas.zoom = 1;  // (measured in pixels at 100%)
             canvas.setNetwork(network);
             // flat (filled to the corner) where there is no port, round
             // where the port is
@@ -2086,7 +2294,8 @@ describe('neural networks', function() {
             assert.equal(
                 labels(canvas.selectionMenu()).join(' | '),
                 'duplicate 2 nodes | connect 2 nodes densely | ' +
-                    'disconnect 2 nodes | delete 2 nodes | 0 | deselect'
+                    'disconnect 2 nodes | stack 2 nodes | delete 2 nodes | ' +
+                    '0 | deselect'
             );
             assert.equal(
                 labels(canvas.userMenu()).slice(-3).join(' | '),
@@ -2117,6 +2326,7 @@ describe('neural networks', function() {
                     network.nodesOfType(type).map(node => left(node.id))
                 ));
 
+            canvas.zoom = 1;  // (measured in pixels at 100%)
             canvas.setNetwork(network);  // all nodes on top of each other
             await canvas.cleanUp();
             assert.equal(columnOf('input').join(), '40');
@@ -2156,6 +2366,232 @@ describe('neural networks', function() {
             assert.equal(canvas.edges.length, 3);
         });
 
+        it('should draw nodes at the zoom of the blocks and of its own', async function() {
+            const {Point, SyntaxElementMorph} = driver.globals(),
+                NNFrameMorph = lookup('NNFrameMorph'),
+                network = new NeuralNetwork('Net'),
+                canvas = new NNFrameMorph(),
+                input = network.addNode('input', {x: 100, y: 200}),
+                sum = network.addNode('sum', {x: 300, y: 200}),
+                blocks = SyntaxElementMorph.prototype.scale,
+                morphOf = node => canvas.nodeMorphs.get(node.id),
+                place = node => morphOf(node).position().subtract(canvas.origin);
+
+            network.addEdge(input.id, sum.id);
+            canvas.zoom = 1;  // (measured in pixels at 100%)
+            canvas.setNetwork(network);
+            assert.equal(morphOf(sum).width(), 100 * blocks);
+            assert(place(sum).eq(new Point(300, 200).multiplyBy(blocks)));
+
+            canvas.zoom = 0.5;
+            canvas.rebuild();
+            const scale = 0.5 * blocks;
+            assert.equal(morphOf(sum).width(), 100 * scale);
+            assert.equal(morphOf(sum).input.width(), 10 * scale);
+            assert(place(sum).eq(new Point(300, 200).multiplyBy(scale)));
+            // the edge still goes from port to port
+            const [start, end] = canvas.endpoints(network.edgeBetween(input.id, sum.id));
+            assert(start.add(canvas.position()).eq(morphOf(input).output.center()));
+            assert(end.add(canvas.position()).eq(morphOf(sum).input.center()));
+
+            // a drop is placed in the network's own units
+            const morph = morphOf(sum);
+            morph.setPosition(canvas.origin.add(new Point(200, 50)));
+            await canvas.reactToDropOf(morph);
+            assert.equal(sum.position.x, Math.round(200 / scale));
+            assert.equal(sum.position.y, Math.round(50 / scale));
+
+            // a change of the blocks' zoom is followed
+            try {
+                SyntaxElementMorph.prototype.scale = blocks * 2;
+                canvas.step();
+                assert.equal(canvas.nodeMorphs.get(sum.id).width(), 100 * scale * 2);
+            } finally {
+                SyntaxElementMorph.prototype.scale = blocks;
+            }
+        });
+
+        it('should show the palette nodes at the zoom of the canvas', async function() {
+            const {MorphicPreferences, Point} = driver.globals(),
+                NNPaletteMorph = lookup('NNPaletteMorph'),
+                manager = ide().nn,
+                tab = ide().currentTab;
+
+            assert(MorphicPreferences.showNNTab);
+            useNetwork(layered('Net', 1, 1, 'sum'));
+            ide().spriteBar.tabBar.tabTo('nn');
+            const canvas = manager.graph.canvas,
+                palette = manager.palette,
+                sizeOf = () => palette.nodes.map(node => node.width());
+            try {
+                manager.refresh();
+                canvas.setZoom(0.75);
+                manager.refresh();
+                const scale = canvas.scale();
+                assert(sizeOf().every(size => Math.abs(size - 100 * scale) < 0.01),
+                    `${sizeOf()} vs ${100 * scale}`);
+                // and stay readable, and fit in
+                canvas.setZoom(0.1);
+                manager.refresh();
+                assert(sizeOf().every(size =>
+                    Math.abs(size - 100 * NNPaletteMorph.MIN_SCALE) < 0.01));
+                canvas.setZoom(2);
+                manager.refresh();
+                assert(palette.nodes.every(node => node.height() <= palette.height()));
+                assert(palette.nodes.every(node =>
+                    palette.bounds.containsRectangle(node.bounds) ||
+                        node.left() > palette.left()));  // (or scrolled to)
+
+                // a node dragged out is exactly as big as those on the canvas,
+                // and stays under the mouse where it was picked up
+                canvas.setZoom(0.3);
+                manager.refresh();
+                const template = palette.nodes[2],
+                    hand = driver.world().hand,
+                    grip = new Point(0.25, 0.75),
+                    at = template.position().add(grip.multiplyBy(template.width()));
+                hand.setPosition(at);
+                const copy = template.fullCopy();
+                copy.isTemplate = false;
+                copy.reactToTemplateCopy();
+                assert.equal(copy.width(), 100 * canvas.scale());
+                assert(copy.position().add(grip.multiplyBy(copy.width()))
+                    .distanceTo(at) < 0.01);
+                assert.equal(template.width(), 100 * NNPaletteMorph.MIN_SCALE);
+            } finally {
+                canvas.setZoom(lookup('NNFrameMorph').DEFAULT_ZOOM);
+                ide().spriteBar.tabBar.tabTo(tab);
+            }
+        });
+
+        it('should start at a zoom which shows a few layers', function() {
+            const NNFrameMorph = lookup('NNFrameMorph'),
+                canvas = new NNFrameMorph();
+
+            assert.equal(NNFrameMorph.DEFAULT_ZOOM, 0.6);
+            assert.equal(canvas.zoom, 0.6);
+            canvas.setNetwork(layered('Net', 1, 1, 'sum'));
+            assert.equal(canvas.zoom, 0.6);  // (switching networks keeps it)
+        });
+
+        it('should zoom around a point and keep it in place', function() {
+            const {Point} = driver.globals(),
+                NNFrameMorph = lookup('NNFrameMorph'),
+                network = new NeuralNetwork('Net'),
+                canvas = new NNFrameMorph(),
+                node = network.addNode('sum', {x: 400, y: 300});
+
+            canvas.setNetwork(network);
+            const point = canvas.nodeMorphs.get(node.id).center();
+            canvas.setZoom(0.25, point);
+            assert.equal(canvas.zoom, 0.25);
+            const after = canvas.nodeMorphs.get(node.id).center();
+            assert(after.distanceTo(point) < 1, `${after} vs ${point}`);
+            assertClose(canvas.toModel(after).x, 450, 4);  // (whole pixels)
+
+            canvas.setZoom(100);
+            assert.equal(canvas.zoom, NNFrameMorph.MAX_ZOOM);
+            canvas.setZoom(0);
+            assert.equal(canvas.zoom, NNFrameMorph.MIN_ZOOM);
+        });
+
+        it('should zoom to fit a big network in the editor', async function() {
+            const {MorphicPreferences} = driver.globals(),
+                manager = ide().nn,
+                tab = ide().currentTab;
+
+            assert(MorphicPreferences.showNNTab);
+            const network = useNetwork(layered('Net', 60, 10, 'sum'));
+            ide().spriteBar.tabBar.tabTo('nn');
+            try {
+                manager.network = network;
+                manager.refresh();
+                const canvas = manager.graph.canvas,
+                    frame = manager.graph;
+                await canvas.cleanUp();
+                canvas.zoomToFit();
+                assert(canvas.zoom < 0.5, `zoom ${canvas.zoom}`);
+                canvas.nodeMorphs.forEach(morph =>
+                    assert(frame.bounds.containsRectangle(morph.bounds),
+                        `node ${morph.nodeId} out of view`)
+                );
+                manager.refresh();
+                assert.equal(
+                    manager.graph.zoomLabel.labelString,
+                    Math.round(canvas.zoom * 100) + '%'
+                );
+                // and the labels make way at that size
+                assert(!canvas.showsAllLabels());
+                canvas.setZoom(lookup('NNFrameMorph').DEFAULT_ZOOM);
+            } finally {
+                ide().spriteBar.tabBar.tabTo(tab);
+            }
+        });
+
+        it('should drag and select a stack as one', async function() {
+            const NNFrameMorph = lookup('NNFrameMorph'),
+                NNNodeGroupMorph = lookup('NNNodeGroupMorph'),
+                network = new NeuralNetwork('Net'),
+                canvas = new NNFrameMorph(),
+                ids = [0, 1, 2].map(i => network.addNode('sum', {x: 0, y: 130 * i}).id),
+                loose = network.addNode('sum', {x: 300, y: 0}).id;
+
+            canvas.setNetwork(network);
+            await canvas.stack(ids);
+            assert.equal(canvas.selections.sort().join(), ids.slice().sort().join());
+
+            // drawn back to front, the front one says how many there are
+            const order = canvas.children.filter(morph => ids.includes(morph.nodeId))
+                .map(morph => morph.nodeId);
+            assert.equal(order.join(), ids.join());
+            const front = canvas.nodeMorphs.get(ids[2]);
+            assert(front.isFrontOfStack && front.stackSize === 3);
+            assert(!canvas.nodeMorphs.get(ids[0]).isFrontOfStack);
+
+            // clicking one node of it selects all of them
+            canvas.select([]);
+            canvas.toggleSelection(ids[1]);
+            assert.equal(canvas.selections.length, 3);
+            canvas.toggleSelection(ids[0]);
+            assert.equal(canvas.selections.length, 0);
+
+            // dragging one drags the stack, without having to select it
+            const group = canvas.nodeMorphs.get(ids[0]).selectForEdit();
+            assert(group instanceof NNNodeGroupMorph);
+            assert.equal(group.nodes().length, 3);
+            assert.equal(canvas.nodeMorphs.get(loose).selectForEdit(),
+                canvas.nodeMorphs.get(loose));
+            group.destroy();  // (not dragged after all)
+            canvas.rebuild();
+
+            // the selection menu offers to take it apart
+            canvas.select(ids);
+            const labels = canvas.selectionMenu().items.map(item => String(item[0]));
+            assert(labels.includes('unstack'), labels.join());
+            assert(!labels.some(label => label.startsWith('stack')), labels.join());
+            canvas.select([ids[0], loose]);
+            assert(canvas.selectionMenu().items.map(item => String(item[0]))
+                .includes('stack 4 nodes'));
+
+            // every port can be clicked, though the next card covers a bit
+            // of it (and the mouse is in whole pixels)
+            canvas.nodeMorphs.forEach(morph => [morph.input, morph.output]
+                .forEach(port => {
+                    const center = port.center(),
+                        near = [center, center.round(), center.add(0.9)];
+                    near.forEach(point => assert.equal(
+                        canvas.topMorphAt(point),
+                        port,
+                        `port of ${morph.nodeId} at ${point}`
+                    ));
+                })
+            );
+
+            await canvas.unstack([ids[1]]);
+            assert(ids.every(id => network.nodes.get(id).stack === null));
+            assert(!canvas.nodeMorphs.get(ids[2]).stackSize);
+        });
+
         it('should drag the selected nodes together', async function() {
             const {Point} = driver.globals(),
                 NNFrameMorph = lookup('NNFrameMorph'),
@@ -2168,6 +2604,7 @@ describe('neural networks', function() {
                 morphOf = node => canvas.nodeMorphs.get(node.id);
 
             network.addEdge(a.id, other.id);
+            canvas.zoom = 1;  // (measured in pixels at 100%)
             canvas.setNetwork(network);
 
             // a node on its own is picked up on its own

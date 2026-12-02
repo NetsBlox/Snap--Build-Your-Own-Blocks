@@ -89,6 +89,9 @@ class NNNode {
         this.definition = definition || null;  // only for 'custom'
         this.position = position || {x: 0, y: 0};  // canvas coordinates
         this.weights = new Map();  // name -> NNNodeWeights, as declared
+        // Nodes can be stacked like playing cards (see stackNodes): those
+        // with the same stack id are moved and selected together
+        this.stack = null;
     }
 
     // all the parameters inside of me
@@ -232,12 +235,16 @@ class NeuralNetwork {
 
     // re-create a saved node or edge as is; answer null if it is invalid
 
-    restoreNode(id, type, index, position, definition) {
+    restoreNode(id, type, index, position, definition, stack) {
         if (!NNNode.TYPES[type] || this.nodes.has(id) || isNaN(id) ||
                 (type === 'custom' && !definition)) {
             return null;
         }
         const node = new NNNode(id, type, position, definition);
+        node.stack = stack || null;
+        if (node.stack !== null) {  // stack ids come from the same counter
+            this.nextId = Math.max(this.nextId, node.stack + 1);
+        }
         if (node.isIndexed()) {
             node.index = index || this.nodesOfType(type).length + 1;
         }
@@ -302,6 +309,7 @@ class NeuralNetwork {
                 def: node.definition ? node.definition.name : null,
                 x: node.position.x,
                 y: node.position.y,
+                stack: node.stack,
                 weights: Array.from(node.weights.values()).map(weights => ({
                     name: weights.name,
                     shape: weights.shape.slice(),
@@ -440,6 +448,9 @@ class NeuralNetwork {
             if ('index' in record) {
                 node.index = record.index;
             }
+            if ('stack' in record) {
+                node.stack = record.stack || null;
+            }
             if ('x' in record || 'y' in record) {
                 node.position = {
                     x: 'x' in record ? record.x : node.position.x,
@@ -491,8 +502,13 @@ class NeuralNetwork {
             }
         });
 
+        this.dissolveLoneStacks();
         let highest = 0;
-        this.nodes.forEach((node, id) => highest = Math.max(highest, id));
+        this.nodes.forEach((node, id) => highest = Math.max(
+            highest,
+            id,
+            node.stack || 0
+        ));
         this.edges.forEach((edge, id) => highest = Math.max(highest, id));
         this.nextId = Math.max(patch.nextId || this.nextId, highest + 1);
         this.changed();
@@ -534,6 +550,7 @@ class NeuralNetwork {
 
         edges.forEach(edge => this.edges.delete(edge.id));
         this.nodes.delete(id);
+        this.dissolveLoneStacks();
         if (node.isIndexed()) {  // keep the indices contiguous
             this.nodesOfType(node.type).forEach((each, i) => {
                 each.index = i + 1;
@@ -575,6 +592,18 @@ class NeuralNetwork {
             ));
             copies.set(node.id, copy);
         });
+        // copies of nodes of a stack make a stack of their own
+        const stacks = new Map();  // id of the original stack -> of the copy
+        originals.forEach(node => {
+            if (node.stack !== null) {
+                if (!stacks.has(node.stack)) {
+                    stacks.set(node.stack, this.nextId);
+                    this.nextId += 1;
+                }
+                copies.get(node.id).stack = stacks.get(node.stack);
+            }
+        });
+        this.dissolveLoneStacks();
         Array.from(this.edges.values()).forEach(edge => {
             if (copies.has(edge.from) && copies.has(edge.to)) {
                 this.addEdge(
@@ -682,6 +711,24 @@ class NeuralNetwork {
         return layers.filter(layer => layer && layer.length);
     }
 
+    // private - layers(), but with all the nodes of a stack in the first
+    // layer one of them is in (the stack stays a stack)
+    layersKeepingStacks() {
+        const layers = this.layers(),
+            home = new Map();  // stack id -> index of its layer
+
+        layers.forEach((layer, i) => layer.forEach(node => {
+            if (node.stack !== null && !home.has(node.stack)) {
+                home.set(node.stack, i);
+            }
+        }));
+        const result = layers.map(() => []);
+        layers.forEach((layer, i) => layer.forEach(node => {
+            result[node.stack === null ? i : home.get(node.stack)].push(node);
+        }));
+        return result.filter(layer => layer.length);
+    }
+
     // Stand my nodes in columns, one for each layer, each centered on the
     // tallest one. Inputs and outputs are in the order of their indices.
     // The other nodes are placed near the nodes they get their inputs
@@ -693,8 +740,11 @@ class NeuralNetwork {
                 metrics
             ),
             {incoming} = this.plan(),
-            layers = this.layers(),
-            tallest = Math.max(0, ...layers.map(layer => layer.length)),
+            offset = NeuralNetwork.STACK_OFFSET,
+            itemHeight = item => size + offset.y * (item.length - 1),
+            layers = this.layersKeepingStacks(),
+            tallest = Math.max(0, ...layers.map(layer => this.stackedItems(layer)
+                .reduce((sum, item) => sum + itemHeight(item) + rowGap, -rowGap))),
             middle = new Map(),  // nodeId -> where its middle goes, vertically
             wasAt = node => node.position.y,
             average = numbers =>
@@ -725,18 +775,148 @@ class NeuralNetwork {
                 }
                 return wasAt(a) - wasAt(b) || a.id - b.id;
             });
-            layer.forEach((node, row) => {
-                const y = top + (size + rowGap) *
-                    (row + (tallest - layer.length) / 2);
+            const items = this.stackedItems(layer),
+                height = items.reduce(
+                    (sum, item) => sum + itemHeight(item) + rowGap,
+                    -rowGap
+                );
+            let y = top + (tallest - height) / 2;
 
-                middle.set(node.id, y + size / 2);
-                node.position = {
-                    x: left + (size + columnGap) * column,
-                    y: Math.round(y)
-                };
+            items.forEach(item => {
+                item.forEach((node, i) => {
+                    const at = y + offset.y * i;
+                    middle.set(node.id, at + size / 2);
+                    node.position = {
+                        x: left + (size + columnGap) * column + offset.x * i,
+                        y: Math.round(at)
+                    };
+                });
+                y += itemHeight(item) + rowGap;
             });
         });
         this.changed();
+    }
+
+    // private - the nodes of a layer as they are placed: a node on its own,
+    // or all those of a stack (in the place of the first of them)
+    stackedItems(layer) {
+        const items = [],
+            stacks = new Map();  // stack id -> its item
+
+        layer.forEach(node => {
+            if (node.stack === null) {
+                items.push([node]);
+            } else if (stacks.has(node.stack)) {
+                stacks.get(node.stack).push(node);
+            } else {
+                const item = [node];
+                stacks.set(node.stack, item);
+                items.push(item);
+            }
+        });
+        return items;
+    }
+
+    // stacks /////////////////////////////////////////////////////////////
+    //
+    // A stack shows several nodes on top of each other, each a little below
+    // the one before, like a fanned out hand of playing cards. It keeps the
+    // canvas of a big network tidy. Each node is still a node of its own:
+    // only where they are is tied together. (The offset leaves the ports
+    // of every node free.)
+
+    // the nodes of a stack, from the back to the front
+    stackMembers(stack) {
+        return Array.from(this.nodes.values())
+            .filter(node => stack !== null && node.stack === stack)
+            .sort((a, b) => a.position.y - b.position.y ||
+                a.position.x - b.position.x || a.id - b.id);
+    }
+
+    // the given nodes together with all the others in their stacks
+    withStacks(ids) {
+        const result = new Set();
+
+        ids.forEach(id => {
+            const node = this.nodes.get(id);
+            if (!node) {
+                return;
+            }
+            result.add(id);
+            if (node.stack !== null) {
+                this.stackMembers(node.stack).forEach(each => result.add(each.id));
+            }
+        });
+        return Array.from(result);
+    }
+
+    // Put the given nodes (and the others in their stacks) on one stack,
+    // where the one that is highest up is. Answers the stack's id.
+    stackNodes(ids) {
+        const nodes = this.withStacks(ids).map(id => this.nodes.get(id))
+                .sort((a, b) => a.position.y - b.position.y ||
+                    a.position.x - b.position.x || a.id - b.id),
+            offset = NeuralNetwork.STACK_OFFSET;
+
+        if (nodes.length < 2) {
+            return null;
+        }
+        const stack = this.nextId,
+            anchor = nodes[0].position;
+
+        this.nextId += 1;
+        nodes.forEach((node, i) => {
+            node.stack = stack;
+            node.position = {
+                x: anchor.x + offset.x * i,
+                y: anchor.y + offset.y * i
+            };
+        });
+        this.changed();
+        return stack;
+    }
+
+    // Take apart the stacks of the given nodes, laying out each one's
+    // nodes in a column, the given distance apart. Answers the nodes.
+    unstackNodes(ids, distance) {
+        const stacks = new Set(),
+            freed = [];
+
+        ids.forEach(id => {
+            const node = this.nodes.get(id);
+            if (node && node.stack !== null) {
+                stacks.add(node.stack);
+            }
+        });
+        stacks.forEach(stack => {
+            const members = this.stackMembers(stack),
+                anchor = members[0].position;
+            members.forEach((node, i) => {
+                node.stack = null;
+                node.position = {x: anchor.x, y: anchor.y + (distance || 120) * i};
+                freed.push(node);
+            });
+        });
+        if (freed.length) {
+            this.changed();
+        }
+        return freed;
+    }
+
+    // private - a stack of one is no stack
+    dissolveLoneStacks() {
+        const counts = new Map();
+
+        this.nodes.forEach(node => {
+            if (node.stack !== null) {
+                counts.set(node.stack, (counts.get(node.stack) || 0) + 1);
+            }
+        });
+        this.nodes.forEach(node => {
+            if (node.stack !== null && counts.get(node.stack) < 2) {
+                node.stack = null;
+            }
+        });
     }
 
     // move an input or output to the given place among its peers
@@ -1237,6 +1417,11 @@ class NeuralNetwork {
 
 // All of a project's networks and custom node types. Both are global to
 // the project (like global custom blocks), not owned by a sprite.
+// how far each node of a stack is from the one behind it: straight down,
+// and further than a port is high, so that every node's ports can be seen
+// and clicked
+NeuralNetwork.STACK_OFFSET = {x: 0, y: 16};
+
 class NNWorkspace {
     constructor() {
         this.networks = [];
