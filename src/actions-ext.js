@@ -1,5 +1,5 @@
 /* globals UndoManager, SERVER_ADDRESS, ActionManager, SnapActions, NetsBloxSerializer,
-   HintInputSlotMorph, Action, copy*/
+   HintInputSlotMorph, Action, copy, BlockEditorMorph*/
 // NetsBlox Specific Actions
 SnapActions.addActions(
     'addMessageType',
@@ -13,6 +13,14 @@ SnapActions.addActions(
     'deleteCustomNNNode',
     'addNNEdges',
     'deleteNNEdges',
+    'duplicateNNNodes',
+    'setNNNodeIndex',
+    'cleanUpNN',
+    'setNNEdgeWeight',
+    'renameCustomNNNode',
+    'addNN',
+    'renameNN',
+    'deleteNN',
 );
 
 ActionManager.URL = 'ws://' + SERVER_ADDRESS + '/collaboration';
@@ -152,53 +160,104 @@ SnapActions.isReadOnly = function() {
     return !isEditable;
 };
 
-SnapActions.onRemoveNNNode = function(node) {
-    console.log("removing nodes")
-    // remove connections
-    // then delete self
-}
+// Neural Networks
+//
+// Every edit made in the Neural Network tab is an action, so that it can be
+// undone and is shared with collaborators. The actions differ in name only
+// (which tells what was done, for example in a recording of a session).
+// They all work the same way: the first argument is a list of operations
+// on the project's networks and node types as plain data, the second one
+// the operations which undo them (see NNWorkspace.applyOps in nn-model.js;
+// NNManagerMorph in nn.js makes them).
+//
+// Weight changes made by running scripts are not actions: a training loop
+// would flood the collaboration channel and the undo history.
 
-SnapActions._removeNNNode = function(node) {
-    console.log("pre removing nodes")
-}
+ActionManager.NN_ACTIONS = [
+    'addNNNode',
+    'removeNNNode',
+    'setNNNodePosition',
+    'duplicateNNNodes',
+    'setNNNodeIndex',
+    'cleanUpNN',
+    'addNNEdges',
+    'deleteNNEdges',
+    'setNNEdgeWeight',
+    'makeCustomNNNode',
+    'renameCustomNNNode',
+    'deleteCustomNNNode',
+    'addNN',
+    'renameNN',
+    'deleteNN'
+];
 
-SnapActions.onAddNNNode = function(node) {
-    console.log("adding nodes")
-}
+// all of them are undone together, in the Neural Network tab
+ActionManager.NN_OWNER = 'nn';
 
-SnapActions._addNNNode = function(node) {
-    console.log("pre adding node")
-}
+ActionManager.NN_ACTIONS.forEach(function(name) {
+    SnapActions['on' + name[0].toUpperCase() + name.slice(1)] = function(ops) {
+        this.applyNNOps(ops);
+    };
 
-SnapActions.onSetNNNodePosition = function(node) {
-    console.log("setting node position")
-}
+    ActionManager.OwnerFor[name] = function() {
+        return ActionManager.NN_OWNER;
+    };
 
-SnapActions._setNNNodePosition = function(node) {
-    console.log("pre setting node position")
-}
+    UndoManager.Invert[name] = function(args) {
+        return [args[1], args[0]];
+    };
+});
 
-SnapActions.onMakeCustomNNNode = function(node) {
-    console.log("making custom nn node")
-}
+SnapActions.applyNNOps = function(ops) {
+    var myself = this,
+        ide = this.ide(),
+        stage = ide.stage,
+        isMine = !this.currentEvent || this.isOwnAction(this.currentEvent);
 
-SnapActions._makeCustomNNNode = function(node) {
-    console.log("pre making custom node")
-}
+    stage.nnWorkspace.applyOps(ops, {
+        loadDefinition: function(xml) {
+            var serializer = myself.serializer,
+                definition;
 
-SnapActions.onDeleteCustomNNNode = function(node) {
-    console.log("deleting custom node")
-}
+            serializer.project = ide;
+            definition = serializer.loadNNNodeDefinition(
+                serializer.parse(xml),
+                stage
+            );
+            // its script is edited in a block editor, like a custom block's
+            myself.loadCustomBlocks([definition.definition], stage);
+            return definition;
+        },
+        unloadDefinition: function(definition) {
+            var id = definition.definition.id;
 
-SnapActions._deleteCustomNNNode = function(node) {
-    console.log("pre deleting custom node")
-}
+            ide.world().children.slice().forEach(function(morph) {
+                if (morph instanceof BlockEditorMorph &&
+                        morph.definition === definition.definition) {
+                    morph.destroy();
+                }
+            });
+            delete myself._customBlocks[id];
+            delete myself._customBlockOwner[id];
+        }
+    });
+    if (ide.nn) {
+        ide.nn.edited(ops, isMine);
+    }
+    this.completeAction();
+};
 
-SnapActions.onAddNNEdges= function(node) {
-    console.log("adding edges")
-}
-
-SnapActions._deleteNNEdges = function(node) {
-    console.log("pre adding edges")
-}
-
+// the scripts of custom nodes are edited in block editors, like those of
+// custom blocks
+SnapActions._loadOwner = SnapActions.loadOwner;
+SnapActions.loadOwner = function(owner) {
+    this._loadOwner(owner);
+    if (owner.nnWorkspace) {
+        this.loadCustomBlocks(
+            owner.nnWorkspace.definitions.map(function(definition) {
+                return definition.definition;
+            }),
+            owner
+        );
+    }
+};

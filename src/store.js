@@ -689,6 +689,14 @@ SnapSerializer.prototype.rawLoadProjectModel = function (xmlNode, remixID) {
             true
         );
     }
+
+    // Add neural networks (after the global blocks, which the scripts
+    // of custom nodes may use)
+    model.neuralNetworks = model.stage.childNamed('neuralNetworks');
+    if (model.neuralNetworks && this.loadNeuralNetworks) {
+        this.loadNeuralNetworks(project.stage, model.neuralNetworks);
+    }
+
     this.loadObject(project.stage, model.stage);
     this.loadHistory(xmlNode.childNamed('history'));
 
@@ -2132,6 +2140,7 @@ StageMorph.prototype.toXML = function (serializer) {
             '<variables>%</variables>' +
             '<blocks>%</blocks>' +
             '<messageTypes>%</messageTypes>' +
+            '%' + // neural networks, if any
             '<scripts>%</scripts><sprites>%</sprites>' +
             '</stage>' +
             '<hidden>$</hidden>' +
@@ -2183,6 +2192,7 @@ StageMorph.prototype.toXML = function (serializer) {
         serializer.store(this.variables),
         serializer.store(this.customBlocks),
         serializer.store(this.messageTypes),
+        this.nnWorkspace ? this.nnWorkspace.toXML(serializer) : '',
         serializer.store(this.scripts),
         serializer.store(this.children),
         Object.keys(StageMorph.prototype.hiddenPrimitives).reduce(

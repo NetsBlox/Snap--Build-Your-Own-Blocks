@@ -356,6 +356,15 @@ StructInputSlotMorph.prototype.getFieldValue = function(fieldname, value, meta={
     return value;  // The input slot is occupied by another block
 };
 
+InputSlotMorph.prototype.nnNamesMenu = function () {
+    // the names of the project's neural networks
+    const ide = this.parentThatIsA(IDE_Morph) ?? world?.children[0];
+    const dict = {};
+
+    ide.stage.nnWorkspace.networkNames().forEach(name => dict[name] = name);
+    return dict;
+};
+
 InputSlotMorph.prototype.serviceNames = async function () {
     const ide = this.parentThatIsA(IDE_Morph) ?? world?.children[0];
     const services = await ide.services.getServicesMetadata();

@@ -1639,9 +1639,11 @@ BlockDialogMorph.prototype.openForChange = function (
 // category buttons
 
 BlockDialogMorph.prototype.createCategoryButtons = function () {
-    SpriteMorph.prototype.categories.forEach(cat =>
-        this.addCategoryButton(cat)
-    );
+    SpriteMorph.prototype.categories.forEach(cat => {
+        if (cat !== 'nn') { // reserved for the neural network blocks
+            this.addCategoryButton(cat);
+        }
+    });
 };
 
 BlockDialogMorph.prototype.addCategoryButton = function (category) {

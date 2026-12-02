@@ -1,5 +1,6 @@
 /* global Process, IDE_Morph, Costume, StageMorph, List, SnapActions,
- isObject, newCanvas, Point, localize */
+ isObject, newCanvas, Point, localize, Context, VariableFrame, SpriteMorph,
+ GradValue, NNAutograd, nnMessage, NeuralNetwork, NNNodeWeights */
 
 // Additional Process Capabilities
 Process.prototype.resolveAddresses = function (ide, targets) {
@@ -625,4 +626,187 @@ Process.prototype.runAsyncFn = function (asyncFn, opts) {
     }
     this.pushContext('doYield');
     this.pushContext();
+};
+
+// Neural Networks /////////////////////////////////////////////////////
+
+Process.prototype.nnWorkspace = function () {
+    var rcvr = this.blockReceiver() || this.homeContext.receiver,
+        stage = rcvr.parentThatIsA(StageMorph);
+    return stage.nnWorkspace;
+};
+
+Process.prototype.nnNetwork = function (name) {
+    var network;
+    name = this.inputOption(name);
+    network = this.nnWorkspace().getNetwork(name);
+    if (!network) {
+        throw new Error(nnMessage('No neural network named "%1"', name));
+    }
+    return network;
+};
+
+Process.prototype.reportNNForward = function (name, inputs) {
+    // Forward pass: answer a list of the output nodes' (tracked) values.
+    // Custom nodes run block scripts, so this is re-entrant in the manner
+    // of reportMap: each node script is evaluated by the interpreter (with
+    // normal yielding, so the stop sign and single stepping work) and its
+    // result arrives as an additional input of this context.
+    var acc = this.context.accumulator,
+        node;
+
+    if (acc === null) {
+        this.assertType(inputs, 'list');
+        acc = this.context.accumulator = {
+            network: this.nnNetwork(name),
+            state: null,
+            isWaiting: false
+        };
+        acc.state = acc.network.beginForward(inputs.itemsArray());
+    } else if (acc.isWaiting) {
+        // a script without a "report" block yields nothing
+        acc.isWaiting = false;
+        acc.network.resolveForward(
+            acc.state,
+            this.context.inputs.length > 2 ? this.context.inputs.pop() : null
+        );
+    }
+
+    node = acc.network.continueForward(acc.state);
+    if (!node) {
+        // always a list, even with a single output
+        return new List(acc.network.forwardResult(acc.state));
+    }
+    acc.isWaiting = true;
+    this.evaluateNNNode(node, acc.state.pending);
+};
+
+Process.prototype.evaluateNNNode = function (node, weightedInputs) {
+    // private - run a custom node's script with the list of its weighted
+    // inputs as the only argument, the calling sprite being the receiver
+    var definition = node.definition,
+        body = definition.body,
+        rcvr = this.blockReceiver(),
+        outer,
+        context;
+
+    if (definition.inputNames().length !== 1) {
+        throw new Error(nnMessage(
+            'Node type "%1" must have exactly one input',
+            definition.name
+        ));
+    }
+    this.pushContext();
+    if (!body) {  // an empty definition reports nothing
+        return;
+    }
+    outer = new Context();
+    outer.receiver = rcvr;
+    outer.variables.parentFrame = rcvr ? rcvr.variables : null;
+    context = new Context(null, body.expression, outer, rcvr);
+    context.inputs = body.inputs;
+    this.evaluate(context, new List([new List(weightedInputs)]));
+};
+
+Process.prototype.doDeclareNNNodeWeights = function (name, sizes) {
+    // Inside the script of a custom node: make a script variable holding
+    // weights which belong to the node itself, not to an edge. Without a
+    // size it is one number, else a list (of lists...) of the given sizes.
+    // The weights are tracked, so they get gradients and can be trained.
+    var acc = this.nnNodeBeingEvaluated(),
+        shape,
+        leaves;
+
+    if (!acc) {
+        throw new Error(localize(
+            'Node weights can only be used in the script of a node,\n' +
+            'while its neural network is running'
+        ));
+    }
+    this.assertType(sizes, 'list');
+    shape = NNNodeWeights.asShape(sizes.itemsArray());
+    leaves = acc.network.forwardNodeWeights(acc.state, name, shape);
+    this.context.outerContext.variables.addVar(
+        name,
+        // shaped the same way as by the "reshape" block
+        new List(leaves).reshape(new List(shape))
+    );
+};
+
+Process.prototype.nnNodeBeingEvaluated = function () {
+    // private - answer the forward pass (of reportNNForward) whose custom
+    // node my current script belongs to, if any
+    var context = this.context,
+        acc;
+
+    while (context) {
+        acc = context.accumulator;
+        if (acc && acc.network instanceof NeuralNetwork && acc.state) {
+            return acc.isWaiting ? acc : null;
+        }
+        context = context.parentContext;
+    }
+    return null;
+};
+
+Process.prototype.doNNBackward = function (value) {
+    if (value instanceof List) {
+        throw new Error(
+            localize('Expected one number. Use sum to combine a list first.')
+        );
+    }
+    // gradients always describe the most recent call
+    this.nnWorkspace().resetGradients();
+    NNAutograd.backward(value);
+};
+
+Process.prototype.reportNNGradients = function (name) {
+    return new List(this.nnNetwork(name).gradients());
+};
+
+Process.prototype.reportNNWeights = function (name) {
+    return new List(this.nnNetwork(name).weights());
+};
+
+Process.prototype.doSetNNWeights = function (name, weights) {
+    this.assertType(weights, 'list');
+    this.nnNetwork(name).setWeights(weights.itemsArray());
+};
+
+Process.prototype.doRandomizeNNWeights = function (name) {
+    this.nnNetwork(name).randomizeWeights();
+};
+
+Process.prototype.reportNNUntracked = function (value) {
+    return NNAutograd.untracked(value);
+};
+
+// "change <var> by" must keep tracking gradients (e.g. when adding up a loss)
+
+VariableFrame.prototype._changeVar = VariableFrame.prototype.changeVar;
+VariableFrame.prototype.changeVar = function (name, delta, sender) {
+    var frame = this.find(name),
+        value,
+        newValue;
+
+    if (!frame || !(delta instanceof GradValue ||
+            frame.vars[name].value instanceof GradValue)) {
+        return this._changeVar(name, delta, sender);
+    }
+
+    value = frame.vars[name].value;
+    if (!(value instanceof GradValue)) {
+        value = parseFloat(value);
+    }
+    if (!(delta instanceof GradValue)) {
+        delta = parseFloat(delta);
+    }
+    newValue = isNaN(+value) ? delta : NNAutograd.add(value, delta);
+    if (sender instanceof SpriteMorph &&
+            (frame.owner instanceof SpriteMorph) &&
+            (sender !== frame.owner)) {
+        sender.shadowVar(name, newValue);
+    } else {
+        frame.vars[name].value = newValue;
+    }
 };

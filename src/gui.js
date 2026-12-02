@@ -1196,9 +1196,14 @@ IDE_Morph.prototype.createCategories = function () {
         this.categories.destroy();
     }
 
-    if (contains(this.hiddenCategories, this.currentCategory)) {
+    function isHidden(cat) {
+        return contains(myself.hiddenCategories, cat) ||
+            (cat === 'nn' && !MorphicPreferences.showNNTab);
+    }
+
+    if (isHidden(this.currentCategory)) {
         this.currentCategory = SpriteMorph.prototype.categories.find(function (cat) {
-            return !contains(['lists', 'other'], cat) && !contains(myself.hiddenCategories, cat);
+            return !contains(['lists', 'other'], cat) && !isHidden(cat);
         });
         this.createPalette();
     }
@@ -1227,7 +1232,8 @@ IDE_Morph.prototype.createCategories = function () {
                 );
                 myself.refreshPalette(true);
             },
-            category[0].toUpperCase().concat(category.slice(1)), // label
+            category === 'nn' ? 'Neural Net'
+                : category[0].toUpperCase().concat(category.slice(1)), // label
             () => myself.currentCategory === category, // query
             null, // env
             null, // hint
@@ -1308,7 +1314,7 @@ IDE_Morph.prototype.createCategories = function () {
     }
 
     SpriteMorph.prototype.categories.forEach(cat => {
-        if (!contains(['lists', 'other'], cat) && !contains(myself.hiddenCategories, cat)) {
+        if (!contains(['lists', 'other'], cat) && !isHidden(cat)) {
             addCategoryButton(cat);
         }
     });
