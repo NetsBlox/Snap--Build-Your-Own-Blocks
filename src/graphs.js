@@ -267,7 +267,8 @@ GraphWatcherMorph.prototype.init = function (graph, parentCell) {
     this.cellColor = SpriteMorph.prototype.blockColor.graphs;
     this.lastUpdated = null;
     this.cells = [];
-    this.edges = []; // [srcIdx, dstIdx] pairs indexing into this.cells
+    this.edges = []; // [srcIdx, dstIdx, weight] indexing into this.cells
+    this.showWeights = false;
     this.layers = []; // arrays of cell indices, one per column
     this.layerOf = []; // column of each cell
     this.hasSelfLoop = []; // whether each cell needs room for a loop
@@ -390,9 +391,15 @@ GraphWatcherMorph.prototype.rebuild = function () {
         key = src + ',' + dst;
         if (!seen[key]) {
             seen[key] = true;
-            this.edges.push([src, dst]);
+            this.edges.push([src, dst, edge.weight]);
         }
     }
+
+    // unweighted flows default every edge to a weight of 1, so only
+    // label the edges if some weight carries actual information
+    this.showWeights = this.edges.some(edge =>
+        !isNil(edge[2]) && edge[2] !== '' && +edge[2] !== 1
+    );
 
     this.computeLayers();
     this.frame.contents.setPosition(this.frame.position());
@@ -534,13 +541,37 @@ GraphWatcherMorph.prototype.loopSize = function () {
     return 20 * SyntaxElementMorph.prototype.scale;
 };
 
+GraphWatcherMorph.prototype.weightFont = function () {
+    return Math.round(9 * SyntaxElementMorph.prototype.scale) +
+        'px Helvetica, Arial, sans-serif';
+};
+
+GraphWatcherMorph.prototype.weightLabel = function (weight) {
+    return isNil(weight) ? '' : weight.toString();
+};
+
+GraphWatcherMorph.prototype.maxWeightWidth = function () {
+    // answer the width of the widest edge weight label
+    var ctx;
+    if (!this.showWeights) {return 0; }
+    ctx = newCanvas(new Point(1, 1)).getContext('2d');
+    ctx.font = this.weightFont();
+    return this.edges.reduce(
+        (max, edge) => Math.max(
+            max,
+            ctx.measureText(this.weightLabel(edge[2])).width
+        ),
+        0
+    );
+};
+
 GraphWatcherMorph.prototype.cellSizes = function () {
     return this.cells.map(cell => cell.width() + 'x' + cell.height()).join();
 };
 
 GraphWatcherMorph.prototype.arrangeCells = function () {
     var scale = SyntaxElementMorph.prototype.scale,
-        hGap = 30 * scale,
+        hGap = Math.max(30 * scale, this.maxWeightWidth() + 16 * scale),
         vGap = 10 * scale,
         loop = this.loopSize(),
         cells = this.cells,
@@ -698,6 +729,31 @@ GraphEdgesMorph.prototype.render = function (ctx) {
         ctx.fill();
     };
 
+    var labels = [];
+
+    var weightLabel = (text, at) => {
+        var pad = 2 * scale,
+            h = 10 * scale,
+            w = ctx.measureText(text).width + pad * 2,
+            x = at.x - w / 2,
+            y = at.y - h / 2,
+            r = Math.min(3 * scale, h / 2);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+        ctx.strokeStyle = this.color.toString();
+        ctx.lineWidth = Math.max(0.5, 0.75 * scale);
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = this.color.toString();
+        ctx.fillText(text, at.x, at.y);
+    };
+
     watcher.edges.forEach(edge => {
         var src = boundsOf(edge[0]),
             dst = boundsOf(edge[1]),
@@ -737,6 +793,22 @@ GraphEdgesMorph.prototype.render = function (ctx) {
         if (isDirected) {
             arrowHead(end, c2);
         }
+        if (watcher.showWeights && !isNil(edge[2])) {
+            // midpoint of the cubic bezier curve (t = 0.5)
+            labels.push([
+                watcher.weightLabel(edge[2]),
+                new Point(
+                    (start.x + 3 * c1.x + 3 * c2.x + end.x) / 8,
+                    (start.y + 3 * c1.y + 3 * c2.y + end.y) / 8
+                )
+            ]);
+        }
     });
+
+    // draw the weights on top of all edges so no line crosses them
+    ctx.font = watcher.weightFont();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    labels.forEach(label => weightLabel(label[0], label[1]));
 };
 
