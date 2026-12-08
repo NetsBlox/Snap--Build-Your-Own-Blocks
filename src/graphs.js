@@ -44,7 +44,7 @@ function __parseDirectedFlow_dev(graphContents) {
     return adjacencyMap;
 }
 
-function __parseDirectedFlow(graphContents) {
+function __parseDirectedFlow(graphContents, weight) {
     const edges = [];
     const seenGraphs = [];
 
@@ -71,8 +71,12 @@ function __parseDirectedFlow(graphContents) {
 
         src.forEach(_src => {
             dst.forEach(_dst => {
-                const pair = new List([_src, _dst]);
-                edges.push(pair);
+                const edge = {
+                    src: _src,
+                    dst: _dst,
+                    weight: weight
+                };
+                edges.push(edge);
             });
         });
     }
@@ -90,11 +94,11 @@ function __parseDirectedFork(graphContents) {
 }
 
 
-function __edgesFromGraphSource(list, type) {
+function __edgesFromGraphSource(list, type, weight) {
     const contents = list.asArray();
     switch (type) {
     case 'directed flow':
-        return __parseDirectedFlow(contents);
+        return __parseDirectedFlow(contents, weight);
     case 'directed fork':
         return __parseDirectedFork(contents);
     default:
@@ -151,10 +155,10 @@ function __leavesFromGraphSource(list, type) {
 }
 
 class Graph {
-    constructor(list, type) {
+    constructor(list, type, weight) {
         this.vertices = __verticesFromGraphSource(list);
         this.roots = __rootsFromGraphSource(list, type);
-        this.edges = __edgesFromGraphSource(list, type);
+        this.edges = __edgesFromGraphSource(list, type, weight);
         this.leaves = __leavesFromGraphSource(list, type);
         this.contents = list.asArray();
         this.type = type;
@@ -378,8 +382,8 @@ GraphWatcherMorph.prototype.rebuild = function () {
 
     for (i = 1; i <= edges.length(); ++i) {
         edge = edges.at(i);
-        src = vertices.indexOf(edge.at(1)) - 1;
-        dst = vertices.indexOf(edge.at(2)) - 1;
+        src = vertices.indexOf(edge.src) - 1;
+        dst = vertices.indexOf(edge.dst) - 1;
         if (src < 0 || dst < 0 ||
                 src >= this.cells.length || dst >= this.cells.length)
             continue;

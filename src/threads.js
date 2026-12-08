@@ -1981,17 +1981,31 @@ Process.prototype.doShowTable = function (list) {
 // Process graph data structures
 
 Process.prototype.createFlow = function (items) {
-    return new Graph(items, 'directed flow');
+    return new Graph(items, 'directed flow', 1);
+};
+
+Process.prototype.createFlowWithWeight = function (items, w) {
+    return new Graph(items, 'directed flow', w);
 };
 
 Process.prototype.createFork = function (items) {
-    return new Graph(items, 'directed fork');
+    return new Graph(items, 'directed fork', null);
 };
 
 Process.prototype.getEdges = function (graph) {
     if (!(graph instanceof Graph))
         throw new Error('invalid type');
-    return graph.getEdges();
+    
+    const snapifiedEdges = new List();
+    graph.getEdges().contents.forEach(e => {
+        const snapEdge = new List();
+        snapEdge.add(new List(['src', e.src]));
+        snapEdge.add(new List(['dst', e.dst]));
+        snapEdge.add(new List(['weight', e.weight]));
+        snapifiedEdges.add(snapEdge);
+    });
+
+    return snapifiedEdges;
 };
 
 Process.prototype.getVertices = function (graph) {

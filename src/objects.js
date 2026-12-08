@@ -1449,6 +1449,12 @@ SpriteMorph.prototype.initBlocks = function () {
             category: 'graphs',
             spec: 'flow %exp',
             defaults: [null]
+        }, 
+        createFlowWithWeight: {
+            type: 'reporter',
+            category: 'graphs',
+            spec: 'flow %exp with weight %n',
+            defaults: [null, 1]
         },
         createFork: {
             type: 'reporter',
@@ -1816,7 +1822,10 @@ SpriteMorph.prototype.blockAlternatives = {
     reportKeep: ['reportFindFirst', 'reportMap'],
     reportFindFirst: ['reportKeep', 'reportMap'],
     doForEach: [['doFor', 1], ['doForever', -2], ['doRepeat', -1],
-        ['doUntil', -1]]
+        ['doUntil', -1]],
+
+    // graphs
+    createFlow: ['createFlowWithWeight']
 };
 
 // SpriteMorph instance creation

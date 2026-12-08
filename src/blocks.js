@@ -1197,7 +1197,7 @@ SyntaxElementMorph.prototype.labelParts = {
             'BFS': ['BFS'],
             'DFS': ['DFS'],
         }
-    }
+    },
 };
 
 // SyntaxElementMorph instance creation:
