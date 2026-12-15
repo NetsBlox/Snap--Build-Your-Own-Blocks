@@ -69,6 +69,7 @@ async function minifyJS() {
       ["--js", srcPath, "--js_output_file", minPath],
     );
   } catch (err) {
+    console.log(err)
     throw new Error("Unable to compile JS. Is the closure-compiler installed?");
   }
 

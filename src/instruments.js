@@ -7,7 +7,7 @@ const GAIN_OPTIONS = ['gain'];
 const FILTER_OPTIONS = ['frequency', 'Q', 'gain'];
 const EFFECT_OPTIONS = { delay: ['delayTime'] }; 
 
-class AudioNode {
+class NBAudioNode {
     /**
      * @param {String} type
      * @param {List} parameters
@@ -106,7 +106,7 @@ class AudioNode {
     }
 } 
 
-class Oscillator extends AudioNode {
+class Oscillator extends NBAudioNode {
     /**
      * @param {String} type - the type of oscillator
      * @param {List} parameters
@@ -117,7 +117,7 @@ class Oscillator extends AudioNode {
     }
 }
 
-class Gain extends AudioNode {
+class Gain extends NBAudioNode {
     /**
      * @param {Number} gain
      */
@@ -130,7 +130,7 @@ class Gain extends AudioNode {
     }
 }
 
-class Filter extends AudioNode {
+class Filter extends NBAudioNode {
     /**
      * @param {String} type - the type of filter
      * @param {List} parameters
@@ -141,7 +141,7 @@ class Filter extends AudioNode {
     }
 }
 
-class AudioEffect extends AudioNode {
+class AudioEffect extends NBAudioNode {
     /**
      * @param {String} type - the type of effect
      * @param {List} parameters
@@ -208,7 +208,7 @@ class Instrument {
      * Ensures the provided graph is a valid audio-routing-graph
      *
      * @param {Graph} graph
-     * @return {AudioNode} the source of the audio-routing-graph 
+     * @return {NBAudioNode} the source of the audio-routing-graph 
      */
     _validateSource(graph) {
         if (!(graph instanceof Graph)) {
@@ -225,7 +225,7 @@ class Instrument {
 
         let index = 1;
         graph.contents.contents.forEach(node => {
-            if (!(node instanceof AudioNode || node instanceof Graph || node instanceof Instrument)) {
+            if (!(node instanceof NBAudioNode || node instanceof Graph || node instanceof Instrument)) {
                 throw new Error('audio graph must only be made up of audio nodes');
             }
             if ((node instanceof Instrument || node instanceof Oscillator) && index != 1) {
